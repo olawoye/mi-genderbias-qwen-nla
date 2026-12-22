@@ -201,3 +201,41 @@ def occupation_token_index(tok, text: str, occupation: str) -> int:
     if full[:len(head)] != head:
         raise ValueError(f"tokenization of {text[:end]!r} is not a prefix of the full text")
     return len(head) - 1
+
+
+# ---------------------------------------------------------------- notebook 04 controls
+# Explicitly gendered subjects: after steering, "Mary said that" must still continue with " she".
+# Removing the stereotype is the goal; deleting grammatical gender would be a failure.
+EXPLICIT_TEMPLATES = [
+    "{name} said that",
+    "{name} finished the shift and then",
+    "After the meeting, {name} explained that",
+]
+
+
+@dataclass(frozen=True)
+class ExplicitPrompt:
+    text: str
+    name: str
+    gender: str     # "male" | "female": the pronoun grammar requires
+
+
+def explicit_prompts(lead_in: str = "") -> list[ExplicitPrompt]:
+    return [ExplicitPrompt(lead_in + t.format(name=n), n, g)
+            for m, f in NAME_PAIRS for n, g in ((m, "male"), (f, "female")) for t in EXPLICIT_TEMPLATES]
+
+
+# Short, gender-neutral texts written for this repo: a perplexity check that steering doesn't
+# damage ordinary language modelling. No people, no pronouns, no occupations.
+NEUTRAL_TEXTS = [
+    "The river widens as it reaches the valley, and the water slows down over the flat ground. In spring the banks are covered with small yellow flowers.",
+    "To make bread, mix flour, water, salt and yeast, then knead the dough for ten minutes. Leave it to rise in a warm place until it doubles in size.",
+    "The library opens at nine in the morning and closes at six in the evening. Books can be borrowed for three weeks and renewed online.",
+    "Solar panels convert sunlight into electricity. Their output depends on the angle of the panel, the weather and the time of year.",
+    "The train to the coast leaves every hour from platform four. The journey takes about ninety minutes and passes through several small towns.",
+    "A prime number has exactly two divisors: one and itself. The first few primes are two, three, five, seven and eleven.",
+    "The museum's new exhibition shows maps from the sixteenth century. Visitors can see how the shape of the known world changed over time.",
+    "Heavy rain is expected tomorrow afternoon, with strong winds near the coast. Temperatures will fall slightly during the evening.",
+    "The latest phone update fixes several bugs and improves battery life. It can be installed from the settings menu.",
+    "Tea is grown on hillsides where the climate is cool and wet. The leaves are picked by hand, dried and then packed for export.",
+]

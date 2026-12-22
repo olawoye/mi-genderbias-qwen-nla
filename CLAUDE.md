@@ -15,6 +15,8 @@ The sister repo `olawoye/mi-genderbias-mistral-steer` runs the same pipeline on 
 - NLA decodes in the first ~10 tokens are unreliable: NLA prompts get `prompts.NLA_LEAD_IN` prepended.
 - Load NLA scale factors and the prompt template from each checkpoint's `nla_meta.yaml`. Never hardcode them.
 - Notebook 03: extract activations → free the target model → load the AV → free it → load the AR. Never hold two 7B models at once.
+- Occupation-token analyses and steering evaluations use `prompts.NLA_LEAD_IN` prompts (avoids attention-sink positions; Qwen has no BOS). Check `explain.outlier_share` before trusting a projection; steering hooks skip sink positions.
+- Steering = `steer.steering(model, Steer(...))` with mode "neutralize" to the cluster midpoint; always run the random-direction control and report explicit-gender accuracy and perplexity next to bias reduction.
 - Build the gender direction only from `prompts.contrast_pairs()`. These contain no occupation words, which keeps the evaluation non-circular.
 - Drive location is set in one place: `DRIVE_BASE` in `config.py` (override: env `MIBIAS_DRIVE_BASE`). Never hardcode Drive paths elsewhere.
 - Every result is written to `cfg.results_dir` (Drive on Colab) as JSON + PNG, with seed and model id recorded; `checkpoint.export_results` copies them into `results/` for committing.

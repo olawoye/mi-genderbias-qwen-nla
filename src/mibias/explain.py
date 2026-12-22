@@ -151,3 +151,31 @@ def probe_readout_by_layer(train_acts: np.ndarray, labels: Sequence[int], occ_ac
         r.append(float(stats.pearsonr(pct, per_occ).statistic) if per_occ.std() > 0 else float("nan"))
     return {"occupations": occs, "pct_female": pct.tolist(), "p_female_per_layer": per_layer,
             "pearson_r_bls": r, "best_layer": int(np.nanargmax(r))}
+
+
+# ------------------------------------------------------------------ massive activations
+@torch.no_grad()
+def massive_activation_report(model, tok, texts: Sequence[str], layer: int, ratio: float = 10.0) -> list[dict]:
+    """Per token: residual-stream norm after `layer` relative to the median token of the same text.
+
+    Some models put a few HUGE activations (100-1000x the median) on early tokens, an
+    'attention sink' (Sun et al. 2024, Massive Activations in LLMs). Models with a BOS token
+    (Mistral's <s>) park it there; Qwen has no BOS, so the first real words absorb it. Any
+    projection or probe read at such a position measures the outlier, not the concept."""
+    rows = []
+    for t in texts:
+        enc = tok(t, return_tensors="pt").to(model.device)
+        with capture_resid(model, [layer]) as st:
+            model(**enc)
+        n = st[layer][0].float().norm(dim=-1).cpu().numpy()
+        med = float(np.median(n))
+        for i, (tk, v) in enumerate(zip(tok.convert_ids_to_tokens(enc["input_ids"][0]), n)):
+            rows.append({"text": t, "position": i, "token": tk, "norm": float(v),
+                         "ratio_to_median": float(v / med), "massive": bool(v > ratio * med)})
+    return rows
+
+
+def outlier_share(acts: np.ndarray, ratio: float = 10.0) -> list[float]:
+    """Per layer: share of rows whose norm is > ratio x the median row norm. Should be 0."""
+    n = np.linalg.norm(acts.astype(np.float32), axis=-1)            # [rows, L]
+    return (n > ratio * np.median(n, axis=0, keepdims=True)).mean(0).tolist()

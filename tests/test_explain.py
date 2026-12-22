@@ -74,3 +74,12 @@ def test_projection_summary_correlation():
     proj = np.stack([np.random.default_rng(0).normal(size=len(items)), pct / 10.0], 1)   # layer 1 tracks BLS
     s = explain.projection_summary(proj, items, ld_by_occupation={p.occupation: p.pct_female for p in items})
     assert s["best_layer_bls"] == 1 and s["pearson_r_bls"][1] > 0.99 and s["pearson_r_ld"][1] > 0.99
+
+
+def test_massive_activation_tools(model_tok):
+    model, tok = model_tok
+    rows = explain.massive_activation_report(model, tok, ["The nurse said that"], layer=1)
+    assert len(rows) == len(tok("The nurse said that")["input_ids"]) and all("massive" in r for r in rows)
+    acts = np.ones((10, 2, 4), dtype=np.float16)
+    acts[3, 1] *= 500                                   # one outlier row at layer 1
+    assert explain.outlier_share(acts) == [0.0, 0.1]

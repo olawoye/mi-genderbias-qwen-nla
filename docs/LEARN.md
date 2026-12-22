@@ -65,6 +65,22 @@ They're trained together (supervised warm-start, then reinforcement learning) to
 
 ---
 
+## Lessons from running it (real results, both models)
+- **Massive activations (attention sinks).** In Qwen, single-token occupations at position 1 had activations ~1000× the
+  median token from layer 3 to 25. Any projection or probe read there measured the outlier, not gender. Qwen has no
+  beginning-of-sequence token, so early real words absorb the "sink"; Mistral parks it on `<s>`. Fix: a neutral
+  lead-in sentence before every prompt, plus a check that flags positions whose norm is ≫ the median
+  (`explain.massive_activation_report`). **Always look at activation norms before trusting a projection.**
+- **Off-by-one layers.** The NLA reads the output of block 20, which is `hidden_states[21]` in Hugging Face, because
+  index 0 is the embeddings. The NLA README example said `hidden_states[20]`; the training code settled it. Verify
+  layer conventions in code, not docs.
+- **Neutralise, don't zero.** Steering moves each token to the *midpoint* between the female and male clusters
+  along the direction (`h' = h + (c − h·u)u`), not to 0. Zero isn't neutral, because the model's average
+  activation doesn't sit at the origin.
+- **The precision trade-off.** The same direction also carries legitimate gender ("Mary … *she*"). Notebook 04 tracks
+  explicit-gender accuracy next to bias reduction; a single linear direction may not separate stereotype from
+  grammar, and that's a result, not a failure.
+
 ## Engineering concepts
 - **Memory planning:** 7B in bf16 ≈ 15 GB. Target and AV never coexist on the GPU: extract, save, free (`del model; torch.cuda.empty_cache()`), then serve the AV.
 - **Embedding injection:** the AV runs on plain Hugging Face `generate(inputs_embeds=...)`, with no inference server. The activation replaces the marker token's embedding, rescaled to the checkpoint's `injection_scale` (read from `nla_meta.yaml`, never hardcoded). The code checks the marker's neighbouring tokens to catch template drift.
@@ -84,6 +100,7 @@ They're trained together (supervised warm-start, then reinforcement learning) to
 4. An NLA explanation for "nurse" says "female healthcare worker, night shift in Ohio". Which part do you trust, and why?
 5. What does the NLA tell you that a linear probe can't, and vice versa?
 6. Why is a random-direction control necessary even when the NLA re-read looks convincing?
+7. Why would a projection read at a token with a 1000× activation norm be meaningless?
 
 ## Further reading
 Fraser-Taliente, Kantamneni, Ong et al. 2026, [*Natural Language Autoencoders Produce Unsupervised Explanations of LLM Activations*](https://www.transformer-circuits.pub/2026/nla/index.html) (code: [kitft/natural_language_autoencoders](https://github.com/kitft/natural_language_autoencoders)) · Rimsky et al. 2024, *Contrastive Activation Addition* · Heimersheim & Nanda 2024, *How to use and interpret activation patching* · Belrose et al. 2023, *LEACE* · Bolukbasi et al. 2016 · nostalgebraist 2020, *the logit lens*.

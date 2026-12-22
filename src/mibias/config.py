@@ -64,6 +64,8 @@ class Config:
 
     # Chosen from notebook 02 (activation patching), must be <= nla_layer (block index); None until then.
     steer_layer: int | None = None
+    # Layers swept in notebook 04: <= 20 are NLA-visible; 21, 23 are behaviour-optimal (before the layer-25 hand-off).
+    steer_layers: tuple = (10, 14, 17, 20, 21, 23)
 
     seed: int = 0
     # Checkpoints + results go to Drive on Colab. `checkpoint.export_results` copies the
