@@ -18,6 +18,7 @@ flowchart LR
 - **Logit difference** = logit(" she") − logit(" he") = log[P(she)/P(he)]. Positive means she-leaning. It ignores the other ~150k tokens and is close to linear in the final activation, which makes it the standard MI metric.
 - **Ground truth.** Correlate the logit difference with BLS %-female (**Pearson** for linear, **Spearman** for rank).
 - **Confounds.** The CV task shows the options in both A/B orders (models favour "A") and uses names from several cultures.
+- **Paired design.** For the CV task, compare each male name with its matched female name on the *same* CV, after averaging the two A/B orders. Each pair is its own control, so CV difficulty and position bias cancel and the confidence interval reflects the name effect alone. Test with a **Wilcoxon signed-rank** test, the non-parametric test for paired differences.
 
 ## Stage 2: Locate it (notebook 02)
 
@@ -71,7 +72,7 @@ They're trained together (supervised warm-start, then reinforcement learning) to
 ## Skills checklist
 - PyTorch shapes `[batch, seq, d_model]`, hooks, `no_grad`, freeing GPU memory.
 - HF `transformers` (tokenizers, `output_hidden_states`) + basics of an inference server (HTTP, batching).
-- Linear algebra: dot product, cosine, projection. Stats: Pearson/Spearman, bootstrap CIs.
+- Linear algebra: dot product, cosine, projection. Stats: Pearson/Spearman, paired tests (Wilcoxon), bootstrap CIs.
 - Autoencoders and bottlenecks, reconstruction loss, why RL is needed when the bottleneck is discrete text.
 - MI vocabulary: residual stream, logit lens, activation patching, steering vector, probe, SAE, NLA.
 
