@@ -14,6 +14,7 @@ The sister repo `olawoye/mi-genderbias-mistral-steer` runs the same pipeline on 
 - Load NLA scale factors and the prompt template from each checkpoint's `nla_meta.yaml`. Never hardcode them.
 - Notebook 03: extract activations → save parquet → free the target model → launch the SGLang AV server. Never hold two 7B models at once.
 - Build the gender direction only from `prompts.contrast_pairs()`. These contain no occupation words, which keeps the evaluation non-circular.
+- Drive location is set in one place: `DRIVE_BASE` in `config.py` (override: env `MIBIAS_DRIVE_BASE`). Never hardcode Drive paths elsewhere.
 - Every result is written to `cfg.results_dir` (Drive on Colab) as JSON + PNG, with seed and model id recorded; `checkpoint.export_results` copies them into `results/` for committing.
 - Every expensive step goes through `checkpoint.open_run(cfg)`: `cached()` for one-shot steps, `map_chunks()` for loops over prompts. Return numpy, not torch. Never write results with plain `open()`.
 - Local machine is CPU-only: run `MIBIAS_SMOKE=1` (Qwen2.5-0.5B) for quick checks. `pytest -q` must pass without downloads.

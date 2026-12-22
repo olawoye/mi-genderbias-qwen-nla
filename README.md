@@ -31,7 +31,7 @@ pytest -q
 ```
 
 ## Resuming after a Colab disconnect
-Checkpoints and results are saved to Google Drive (`MyDrive/mibias_cache`, `MyDrive/mibias_results`). Reconnect and *Run all*: finished steps load instantly and only the interrupted chunk is recomputed.
+Checkpoints and results are saved to Google Drive under `MyDrive/Research/MI/mi-genderbias_cache/` and `.../mi-genderbias_results/`. To change the location, edit `DRIVE_BASE` in `src/mibias/config.py`, or set it in the Settings cell of a notebook. Reconnect and *Run all*: finished steps load instantly and only the interrupted chunk is recomputed.
 
 ## Status
 Work in progress, accompanying an independent research paper on mechanistic interpretability.
