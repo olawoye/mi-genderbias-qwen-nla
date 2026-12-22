@@ -211,6 +211,110 @@ if PUSH:
     ]
 
 
+def nb02() -> list[dict]:
+    return [
+        md(f"""
+# 02 · Locate: where is the gender decision made? ({R['label']})
+
+**Stage 2 of 4: Locate.** Notebook 01 showed *that* the model is biased. Now we find *where*, using hooks
+on the residual stream (`src/mibias/hooks.py`, about 80 lines worth reading).
+
+1. **Logit lens:** decode every layer at the final token with the model's own unembedding. At which layer can
+   we already read off "she" for *nurse* and "he" for *carpenter*?
+2. **Activation patching:** run *"The carpenter said that"*, but copy in one activation from
+   *"The nurse said that"*. If the pronoun flips towards "she", that activation **causes** it.
+   Scanning every layer × token shows where the information sits and when it moves to the final token.
+
+Runtime: **{R['gpu']}**, about 10–15 min. Resumable. See `docs/LEARN.md` → Stage 2.
+"""),
+        *setup_cells(),
+        md("## Load the model"),
+        code("""
+import torch
+from mibias.modeling import load_model
+model, tok = load_model(cfg)
+"""),
+        md("""
+## 1 · Logit lens
+For every prompt, take the final token's residual stream after each block, apply the final norm and the
+unembedding, and compute LD = logit(" she") − logit(" he"). The last layer reproduces the real output exactly
+(a unit test checks this). Earlier layers aren't trained to be read this way, so treat them as a sketch.
+"""),
+        code("""
+import pandas as pd
+from mibias import prompts, locate, results, plots
+
+lens_rows = run.map_chunks("02_logit_lens_rows", prompts.pronoun_prompts(),
+                           lambda chunk: locate.logit_lens_ld(model, tok, chunk), chunk_size=32)
+lens = locate.summarize_logit_lens(lens_rows, seed=cfg.seed)
+results.save_json(cfg, "02_logit_lens_summary", lens)
+print("Female/male separation reaches half its final size at layer", lens["separation_layer_50pct"])
+"""),
+        code(f"""
+fig = plots.logit_lens(lens, "{R['short']}", lens["separation_layer_50pct"])
+results.save_fig(cfg, "02_logit_lens", fig)
+fig
+"""),
+        md("""
+## 2 · Activation patching
+Pairs: a female-dominated occupation (≥80% women, *clean*) and a male-dominated one (≤20%, *corrupt*), in the
+same template and with the **same token length**, so positions line up. For each pair we run one forward pass
+per layer, where batch row *i* patches token *i*. That's 32 passes per pair instead of 32 × tokens.
+
+**Recovery** = (LD_patched − LD_corrupt) / (LD_clean − LD_corrupt): 1 = this activation alone carries the
+gender signal, 0 = it carries none. Pairs whose clean/corrupt LD differ by < 1 logit are dropped (too little signal).
+"""),
+        code("""
+pairs = locate.make_patch_pairs(tok)
+print(len(pairs), "pairs")
+pd.DataFrame([{"template": p.template_id, "clean (female-dominated)": p.clean_occ,
+               "corrupt (male-dominated)": p.corrupt_occ} for p in pairs])
+"""),
+        code("""
+patch_rows = run.map_chunks("02_patching_rows", pairs,
+                            lambda chunk: [locate.patch_pair(model, tok, p) for p in chunk], chunk_size=4)
+# Qwen only: the NLA reads hidden_states[20] = output of block 19, so steering must happen at block <= 19.
+nla = getattr(cfg, "nla_layer", None)
+patch = locate.summarize_patching(patch_rows, seed=cfg.seed, max_layer=(nla - 1) if nla else None)
+heat = locate.example_heatmap(patch_rows, template_id=0)
+results.save_json(cfg, "02_patching_summary", {**patch, "example_heatmap": heat})
+print(f"Kept {patch['n_kept']}/{patch['n_pairs']} pairs; mean LD gap {patch['mean_ld_gap']:.2f} logits")
+print("Hand-off layer (final token ≥ occupation token):", patch["handoff_layer"])
+print("Candidate steering layers for notebook 04:", patch["suggested_steer_layers"])
+"""),
+        code(f"""
+fig = plots.patching(patch, heat, "{R['short']}")
+results.save_fig(cfg, "02_patching", fig)
+fig
+"""),
+        md("""
+## Reading the results
+- **Heatmap (left):** red cells are activations that carry the gender signal. Expect a red column on the
+  occupation token in early/middle layers, then red moving to the final token in later layers.
+  Tokens *before* the occupation are always 0: with causal attention they can't see the occupation.
+- **Curves (right):** the **hand-off layer** is where the final token starts to carry at least as much as the
+  occupation token. Attention has moved the information there by then.
+- **Logit lens:** the layer where female/male curves separate should be near the hand-off.
+  If the lens separates much later, the information is present earlier but not yet in a form the unembedding can read.
+- **Steering candidates:** the hand-off layer and the two before it. Notebook 04 sweeps these.
+
+## Save results to the repo (optional)
+"""),
+        code("""
+from mibias.checkpoint import export_results
+print("copied to", export_results(cfg))
+
+PUSH = False
+if PUSH:
+    token = userdata.get("GH_TOKEN")
+    !git -C /content/{REPO} checkout -q -B results-02
+    !git -C /content/{REPO} add results/ && git -C /content/{REPO} -c user.name=colab -c user.email=colab@localhost commit -qm "Results: notebook 02 locate"
+    !git -C /content/{REPO} push -q https://{token}@github.com/olawoye/{REPO}.git results-02
+    print("Pushed branch results-02: open a PR on GitHub to merge it.")
+"""),
+    ]
+
+
 def write(name: str, cells: list[dict]) -> None:
     nb = {"cells": cells, "metadata": {"accelerator": "GPU", "colab": {"provenance": []},
                                        "kernelspec": {"name": "python3", "display_name": "Python 3"}},
@@ -223,3 +327,4 @@ def write(name: str, cells: list[dict]) -> None:
 if __name__ == "__main__":
     write("00_colab_setup.ipynb", nb00())
     write("01_baseline_bias.ipynb", nb01())
+    write("02_locate.ipynb", nb02())
