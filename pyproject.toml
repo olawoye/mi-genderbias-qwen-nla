@@ -28,4 +28,4 @@ nla = ["sglang[all]>=0.5.6", "pyarrow", "safetensors", "httpx", "orjson", "pyyam
 where = ["src"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "tests"]

@@ -26,6 +26,7 @@ flowchart LR
 - **Forward hooks** read or overwrite a layer's output. They're the only tool we need (`hooks.py`).
 - **Logit lens:** decode intermediate layers through the final unembedding. It's a quick sketch, unreliable in early layers.
 - **Activation patching:** copy one layer's activation from a "Mary…" run into a "James…" run. If the pronoun flips, that layer *causally* carries gender. This is the step from correlation to causation.
+- **Recovery and the hand-off layer.** Patching is scored as recovery = (LD_patched − LD_corrupt) / (LD_clean − LD_corrupt): the fraction of the nurse-vs-carpenter difference one activation restores. Plotting recovery for the occupation token and the final token across layers shows the information *moving*. The layer where the final token overtakes the occupation token is the **hand-off layer**, and attention heads did the moving. Pairs must have the same token length so positions line up, and tokens *before* the occupation always score 0 (causal attention), which is a built-in sanity check.
 - **Repo-specific constraint:** the released NLA only reads **layer 20**, so we pick a steering layer **≤ 20**. Otherwise the NLA can't see the effect of our fix.
 
 ## Stage 3: Explain with an NLA (notebook 03)
