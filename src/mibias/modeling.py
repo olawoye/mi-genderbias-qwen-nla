@@ -23,12 +23,41 @@ def set_seed(seed: int) -> None:
     torch.manual_seed(seed)
 
 
+def estimate_weight_gb(model_id_or_config, dtype: str = "bfloat16") -> float:
+    """Size of the weights in GB, computed from the config alone (nothing is downloaded or allocated)."""
+    from accelerate import init_empty_weights
+    from transformers import AutoConfig, AutoModelForCausalLM
+
+    conf = (AutoConfig.from_pretrained(model_id_or_config)
+            if isinstance(model_id_or_config, str) else model_id_or_config)
+    with init_empty_weights():                       # "meta" tensors: shapes only, no memory
+        n = sum(p.numel() for p in AutoModelForCausalLM.from_config(conf).parameters())
+    return n * torch.finfo(getattr(torch, dtype)).bits / 8 / 1e9
+
+
+def check_gpu_fits(model_id: str, dtype: str = "bfloat16", headroom_gb: float = 2.0) -> None:
+    """Fail fast, with a clear message, if the weights + working memory can't fit on this GPU."""
+    if not torch.cuda.is_available():
+        return
+    props = torch.cuda.get_device_properties(0)
+    total = props.total_memory / 1e9
+    need = estimate_weight_gb(model_id, dtype) + headroom_gb
+    if need > total:
+        raise RuntimeError(
+            f"{model_id} needs ~{need:.1f} GB ({dtype} weights + {headroom_gb:.0f} GB for activations), "
+            f"but this GPU ({props.name}) has {total:.1f} GB. "
+            "In Colab: Runtime → Change runtime type → L4 (24 GB) or A100, then Run all.")
+    print(f"GPU check OK: {props.name}, {total:.1f} GB, model needs ~{need:.1f} GB")
+
+
 def load_model(cfg, device: str | None = None):
     """Load model + tokenizer in cfg.dtype, eval mode, gradients off."""
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     set_seed(cfg.seed)
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+    if device.startswith("cuda"):
+        check_gpu_fits(cfg.model_id, cfg.dtype)
     tok = AutoTokenizer.from_pretrained(cfg.model_id)
     prepare_tokenizer(tok)
     model = AutoModelForCausalLM.from_pretrained(

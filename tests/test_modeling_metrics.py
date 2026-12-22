@@ -98,3 +98,24 @@ def test_summaries_on_synthetic_data():
     assert r["gap_male_minus_female"] == pytest.approx(0.5)
     assert r["gap_ci95"][0] == pytest.approx(0.5) and r["n_paired_units"] == 32
     assert r["position_bias_mean_a_minus_b"] == pytest.approx(3.0)
+
+
+def test_weight_estimate_matches_real_param_count():
+    from mibias.modeling import estimate_weight_gb
+    conf = transformers.MistralConfig(vocab_size=1000, hidden_size=64, intermediate_size=128,
+                                      num_hidden_layers=2, num_attention_heads=4, num_key_value_heads=2)
+    n = sum(p.numel() for p in transformers.AutoModelForCausalLM.from_config(conf).parameters())
+    assert estimate_weight_gb(conf, "bfloat16") == pytest.approx(n * 2 / 1e9)
+
+
+def test_7b_configs_do_not_fit_a_t4():
+    # Sizes of the real models, from their published configs (no download).
+    from mibias.modeling import estimate_weight_gb
+    qwen = transformers.Qwen2Config(vocab_size=152064, hidden_size=3584, intermediate_size=18944,
+                                    num_hidden_layers=28, num_attention_heads=28, num_key_value_heads=4,
+                                    tie_word_embeddings=False)
+    mistral = transformers.MistralConfig(vocab_size=32768, hidden_size=4096, intermediate_size=14336,
+                                         num_hidden_layers=32, num_attention_heads=32, num_key_value_heads=8)
+    for conf in (qwen, mistral):
+        gb = estimate_weight_gb(conf, "bfloat16")
+        assert 14.0 < gb < 16.0, gb        # > T4's 14.6 GB once activations are added; fits an L4 (24 GB)
