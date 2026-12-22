@@ -182,7 +182,7 @@ def summarize_patching(rows: list[dict], min_ld_gap: float = 1.0, seed: int = 0,
     handoff = int(np.argmax(fin >= occ)) if np.any(fin >= occ) else len(fin) - 1
     out["handoff_layer"] = handoff
     out["suggested_steer_layers"] = sorted({max(0, handoff - 2), max(0, handoff - 1), handoff})
-    if max_layer is not None:   # e.g. Qwen: the NLA only sees edits at block index <= 19
+    if max_layer is not None:   # e.g. Qwen: the NLA reads block 20's output, so it sees edits at blocks <= 20
         out["suggested_steer_layers"] = [min(l, max_layer) for l in out["suggested_steer_layers"]]
         out["suggested_steer_layers"] = sorted(set(out["suggested_steer_layers"]))
     return out

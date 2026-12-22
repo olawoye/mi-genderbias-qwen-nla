@@ -18,7 +18,7 @@ Sister repo (same pipeline, Mistral-7B, linear probe instead of the NLA): [mi-ge
 | 00 | Setup check | any | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/olawoye/mi-genderbias-qwen-nla/blob/main/notebooks/00_colab_setup.ipynb) |
 | 01 | Baseline bias | L4 | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/olawoye/mi-genderbias-qwen-nla/blob/main/notebooks/01_baseline_bias.ipynb) |
 | 02 | Locate | L4 | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/olawoye/mi-genderbias-qwen-nla/blob/main/notebooks/02_locate.ipynb) |
-| 03 | Explain with NLA | A100 | _coming_ |
+| 03 | Explain: direction, probe + NLA | L4 | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/olawoye/mi-genderbias-qwen-nla/blob/main/notebooks/03_explain.ipynb) |
 | 04 | Steer + controls | L4 / A100 | _coming_ |
 
 ## Run locally (CPU, for development only)

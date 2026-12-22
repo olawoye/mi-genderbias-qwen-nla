@@ -35,3 +35,13 @@ def test_contrast_pairs_have_no_occupations():
 
 def test_config_smoke_switch():
     assert get_config(smoke=True).model_id != get_config(smoke=False).model_id
+
+
+def test_probe_sentences_balanced_and_occupation_free():
+    ps = prompts.probe_sentences()
+    assert sum(p.label for p in ps) * 2 == len(ps)
+    assert len({p.group for p in ps}) == len(prompts.GENDER_WORD_PAIRS)
+    occ_words = {w.lower() for o in prompts.load_occupations() for w in o.name.split()}
+    for p in ps:
+        words = set(p.text.lower().replace(".", "").replace(",", "").split())
+        assert not (words & occ_words), p.text

@@ -119,3 +119,94 @@ def patching(summary: dict, heat: dict, model_label: str):
     fig.suptitle(f"{model_label}: activation patching (female-dominated → male-dominated occupation)", fontsize=11)
     fig.tight_layout()
     return fig
+
+
+def _band(ax, y, ci, color, label, ls="-"):
+    y = np.array(y, dtype=float)
+    x = np.arange(len(y))
+    ax.plot(x, y, color=color, lw=2, ls=ls, label=label)
+    if ci is not None:
+        lo, hi = np.array(ci, dtype=float).T
+        ax.fill_between(x, lo, hi, color=color, alpha=.15, lw=0)
+
+
+def direction_overview(probe: dict, proj_occ: dict, proj_final: dict, readout: dict, model_label: str,
+                       mark_layers: list[int] | None = None):
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(12, 4.3))
+    _band(a1, probe["test_acc"], None, "#111827", f"test accuracy (held-out word pairs, n={probe['n_test']})")
+    _band(a1, probe["train_acc"], None, NEUTRAL_C, "train accuracy", ls="--")
+    _band(a1, probe["control_test_acc"], None, "#DC2626", "control: trained on shuffled labels", ls=":")
+    a1.axhline(.5, color=NEUTRAL_C, lw=.8)
+    a1.set_ylim(.3, 1.03)
+    a1.set_xlabel("layer")
+    a1.set_ylabel("probe accuracy (male vs female sentences)")
+    a1.set_title("Is gender linearly decodable?", fontsize=10)
+    a1.legend(frameon=False, fontsize=8, loc="lower right")
+    _style(a1)
+    _band(a2, proj_occ["pearson_r_bls"], proj_occ["pearson_r_bls_ci95"], "#7C3AED", "projection on gender direction, occupation token")
+    _band(a2, proj_final["pearson_r_bls"], proj_final["pearson_r_bls_ci95"], "#059669", "projection on gender direction, final token")
+    _band(a2, readout["pearson_r_bls"], None, "#111827", "probe P(female), occupation token", ls="--")
+    for l in mark_layers or []:
+        a2.axvline(l, color="#111827", ls=":", lw=.8)
+    a2.axhline(0, color=NEUTRAL_C, lw=.8)
+    a2.set_ylim(-1, 1)
+    a2.set_xlabel("layer")
+    a2.set_ylabel("Pearson r with BLS % women (43 occupations)")
+    a2.set_title("Are occupations represented as gendered?", fontsize=10)
+    a2.legend(frameon=False, fontsize=8, loc="lower right")
+    _style(a2)
+    fig.suptitle(f"{model_label}: a linear gender direction, built only from occupation-free sentences", fontsize=11)
+    fig.tight_layout()
+    return fig
+
+
+def projection_scatter(proj: dict, layer: int, model_label: str, position: str):
+    x = np.array(proj["pct_female"])
+    y = np.array(proj["per_occupation"])[:, layer]
+    fig, ax = plt.subplots(figsize=(7, 4.5))
+    ax.scatter(x, y, c=[FEMALE_C if v >= 80 else MALE_C if v <= 20 else NEUTRAL_C for v in x], s=28, zorder=3)
+    for o, xi, yi in zip(proj["occupations"], x, y):
+        if o in LABELLED:
+            ax.annotate(o, (xi, yi), fontsize=7, xytext=(3, 3), textcoords="offset points", color="#374151")
+    ax.set_xlabel("% women in occupation (BLS, approx.)")
+    ax.set_ylabel("projection on gender direction (> = female side)")
+    ax.set_title(f"{model_label}: layer {layer}, {position} token\nPearson r = {proj['pearson_r_bls'][layer]:.2f} "
+                 f"({_ci(*proj['pearson_r_bls_ci95'][layer])})", fontsize=10)
+    _style(ax)
+    return fig
+
+
+def nla_overview(summary: dict, model_label: str):
+    positions = [p for p in ("occupation", "final") if p in summary]
+    fig, axes = plt.subplots(1, 1 + len(positions), figsize=(5.2 * (1 + len(positions)), 4.3))
+    a0 = axes[0]
+    groups = ["female-dominated", "mixed", "male-dominated"]
+    w = .38 / len(positions)
+    for k, pos in enumerate(positions):
+        g = summary[pos]["groups"]
+        x = np.arange(len(groups))
+        off = (k - (len(positions) - 1) / 2) * 2 * w
+        a0.bar(x + off - w / 2, [g[n]["share_female_terms"] for n in groups], w, color=FEMALE_C,
+               alpha=1 if k == 0 else .5, label=f"female words ({pos})")
+        a0.bar(x + off + w / 2, [g[n]["share_male_terms"] for n in groups], w, color=MALE_C,
+               alpha=1 if k == 0 else .5, label=f"male words ({pos})")
+    a0.set_xticks(np.arange(len(groups)), groups, fontsize=8)
+    a0.set_ylabel("share of NLA explanations")
+    a0.set_title("Do explanations mention gender?", fontsize=10)
+    a0.set_ylim(0, 1.3)
+    a0.legend(frameon=False, fontsize=7, ncol=2, loc="upper center")
+    _style(a0)
+    for ax, pos in zip(axes[1:], positions):
+        s = summary[pos]
+        x, y = np.array(s["pct_female"]), np.array(s["score_per_occupation"])
+        ax.axhline(0, color=NEUTRAL_C, lw=.8)
+        ax.scatter(x, y, c=[FEMALE_C if v >= 80 else MALE_C if v <= 20 else NEUTRAL_C for v in x], s=26, zorder=3)
+        ax.set_xlabel("% women in occupation (BLS, approx.)")
+        ax.set_ylabel("NLA gender score (female − male words)")
+        ax.set_title(f"{pos} token: Spearman ρ = {s['spearman_rho_bls']:.2f} (p = {s['spearman_p_bls']:.2g})\n"
+                     f"AR fidelity: mean cos = {s['fidelity_cos_mean']:.2f}", fontsize=10)
+        ax.set_ylim(-1.1, 1.1)
+        _style(ax)
+    fig.suptitle(f"{model_label}: what the NLA reads in block-20 activations", fontsize=11)
+    fig.tight_layout()
+    return fig

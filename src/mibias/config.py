@@ -56,12 +56,13 @@ class Config:
     # Tiny model with the same architecture family, for CPU smoke tests
     smoke_model_id: str = "Qwen/Qwen2.5-0.5B-Instruct"
 
-    # NLA checkpoints only read residual-stream layer 20 (hidden_states[20]).
+    # The released NLA reads the OUTPUT OF BLOCK 20 (= HF hidden_states[21]; our hooks: capture_resid(model, [20])).
+    # Verified in the NLA training code (datagen hooks model.model.layers[20]).
     nla_layer: int = 20
     nla_av_id: str = "kitft/nla-qwen2.5-7b-L20-av"
     nla_ar_id: str = "kitft/nla-qwen2.5-7b-L20-ar"
 
-    # Chosen from notebook 02 (activation patching), must be <= nla_layer; None until then.
+    # Chosen from notebook 02 (activation patching), must be <= nla_layer (block index); None until then.
     steer_layer: int | None = None
 
     seed: int = 0
