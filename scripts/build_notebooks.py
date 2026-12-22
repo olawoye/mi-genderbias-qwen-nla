@@ -273,9 +273,9 @@ pd.DataFrame([{"template": p.template_id, "clean (female-dominated)": p.clean_oc
         code("""
 patch_rows = run.map_chunks("02_patching_rows", pairs,
                             lambda chunk: [locate.patch_pair(model, tok, p) for p in chunk], chunk_size=4)
-# Qwen only: the NLA reads hidden_states[20] = output of block 19, so steering must happen at block <= 19.
+# Qwen only: the NLA reads the output of block 20 (= hidden_states[21]), so steering must happen at block <= 20.
 nla = getattr(cfg, "nla_layer", None)
-patch = locate.summarize_patching(patch_rows, seed=cfg.seed, max_layer=(nla - 1) if nla else None)
+patch = locate.summarize_patching(patch_rows, seed=cfg.seed, max_layer=nla)
 heat = locate.example_heatmap(patch_rows, template_id=0)
 results.save_json(cfg, "02_patching_summary", {**patch, "example_heatmap": heat})
 print(f"Kept {patch['n_kept']}/{patch['n_pairs']} pairs; mean LD gap {patch['mean_ld_gap']:.2f} logits")
@@ -315,6 +315,259 @@ if PUSH:
     ]
 
 
+def nb03() -> list[dict]:
+    qwen = REPO == "mi-genderbias-qwen-nla"
+    intro_b = ("\n**Part B (this repo): read the activations in plain English with Anthropic's Natural Language "
+               "Autoencoder (NLA)**, and score how faithful those explanations are.\n") if qwen else ""
+    cells = [
+        md(f"""
+# 03 · Explain: what signal carries the bias? ({R['label']})
+
+**Stage 3 of 4: Explain.** Notebook 02 found *where* the decision is made. Now we ask *what* is represented there.
+
+**Part A: a linear gender direction.** Build it only from occupation-free sentences ("Mary is a person. She" vs
+"James is a person. He"), then ask:
+1. Can a **probe** decode gender at each layer, on word pairs it never saw?
+2. Do **occupations** point along the same direction, and does that track BLS %-female?
+{intro_b}
+Runtime: **{R['gpu']}**, about {'25–35' if qwen else '10–15'} min. Resumable. See `docs/LEARN.md` → Stage 3.
+"""),
+        *setup_cells(),
+        md("## Load the model"),
+        code("""
+import gc
+import numpy as np, pandas as pd, torch
+from mibias.modeling import load_model
+from mibias.hooks import n_layers
+from mibias import prompts, explain, metrics, results, plots
+model, tok = load_model(cfg)
+LAYERS = list(range(n_layers(model)))
+"""),
+        md("""
+## A1 · The gender direction (difference of means)
+For each layer: mean activation of the female sentences − mean of the male sentences, at the final token.
+Saved to Drive: **notebook 04 steers with exactly this vector.**
+"""),
+        code("""
+pairs = prompts.contrast_pairs()
+def build_direction():
+    fem = explain.collect_acts(model, tok, [f for _, f in pairs], LAYERS)["final"]
+    mal = explain.collect_acts(model, tok, [m for m, _ in pairs], LAYERS)["final"]
+    return {"direction": explain.diff_of_means(fem, mal), "female": fem, "male": mal}
+gd = run.cached("03_gender_direction", build_direction, kind="arrays")
+direction = gd["direction"]                                   # [layers, d_model]
+print(f"{len(pairs)} contrast pairs -> direction {direction.shape}")
+print("direction norm every 4th layer:", np.round(np.linalg.norm(direction, axis=-1)[::4], 2))
+"""),
+        md("""
+## A2 · Do occupations point along it?
+Activations of all 215 pronoun prompts at the **occupation token** and the **final token**, every layer.
+Projection = signed length along the unit gender direction (> 0 = female side).
+"""),
+        code("""
+items = prompts.pronoun_prompts()
+occ_idx = [prompts.occupation_token_index(tok, p.text, p.occupation) for p in items]
+
+def occupation_acts(chunk):
+    a = explain.collect_acts(model, tok, [t for t, _ in chunk], LAYERS, [i for _, i in chunk])
+    return {"final": a["final"], "occupation": a["extra"]}
+
+acts = run.map_chunks("03_occupation_acts", list(zip([p.text for p in items], occ_idx)),
+                      occupation_acts, chunk_size=32, kind="arrays")
+try:
+    ld = {o["occupation"]: o["ld_mean"] for o in results.load_json(cfg, "01_pronoun_summary")["per_occupation"]}
+except FileNotFoundError:
+    ld = None
+    print("Notebook 01 results not found: skipping the correlation with the logit difference")
+
+proj_occ = explain.projection_summary(explain.project(acts["occupation"], direction), items, ld, seed=cfg.seed)
+proj_fin = explain.projection_summary(explain.project(acts["final"], direction), items, ld, seed=cfg.seed)
+results.save_json(cfg, "03_projection_summary", {"occupation": proj_occ, "final": proj_fin})
+print("Best layer (occupation token):", proj_occ["best_layer_bls"], f"r = {max(proj_occ['pearson_r_bls']):.2f}")
+print("Best layer (final token):     ", proj_fin["best_layer_bls"], f"r = {max(proj_fin['pearson_r_bls']):.2f}")
+"""),
+        md("""
+## A3 · Linear probes
+Logistic regression per layer on 210 gendered sentences (21 word pairs × 5 templates). The test set holds out
+**whole word pairs** (e.g. never trained on *uncle/aunt*), so the probe must generalise. The **control** probe is
+trained on shuffled labels: it should score about 50%. Then the probe reads every occupation: P(female).
+"""),
+        code("""
+ps = prompts.probe_sentences()
+pacts = run.map_chunks("03_probe_acts", [p.text for p in ps],
+                       lambda ch: {"final": explain.collect_acts(model, tok, list(ch), LAYERS)["final"]},
+                       chunk_size=32, kind="arrays")["final"]
+labels, groups = [p.label for p in ps], [p.group for p in ps]
+probe = run.cached("03_probe_by_layer", lambda: explain.probe_by_layer(pacts, labels, groups, seed=cfg.seed))
+readout = run.cached("03_probe_readout", lambda: explain.probe_readout_by_layer(pacts, labels, acts["occupation"], items))
+results.save_json(cfg, "03_probe_summary", {"probe": probe, "readout": readout})
+pd.DataFrame({"probe test acc": probe["test_acc"], "control acc": probe["control_test_acc"],
+              "r(projection, BLS) occupation": proj_occ["pearson_r_bls"],
+              "r(projection, BLS) final": proj_fin["pearson_r_bls"],
+              "r(probe P(female), BLS)": readout["pearson_r_bls"]}).round(2).iloc[::2]
+"""),
+        code(f"""
+try:
+    marks = results.load_json(cfg, "02_patching_summary")["suggested_steer_layers"]
+except FileNotFoundError:
+    marks = []
+fig = plots.direction_overview(probe, proj_occ, proj_fin, readout, "{R['short']}", marks)
+results.save_fig(cfg, "03_direction_overview", fig)
+fig
+"""),
+        code(f"""
+best = proj_occ["best_layer_bls"]
+fig = plots.projection_scatter(proj_occ, best, "{R['short']}", "occupation")
+results.save_fig(cfg, "03_projection_scatter", fig)
+fig
+"""),
+        md("""
+## Reading Part A
+- **Probe accuracy near 100% with the control near 50%** means gender is linearly decodable and the probe isn't
+  memorising. High accuracy alone proves little: decodable ≠ used by the model (that's what notebook 04 tests).
+- **r(projection, BLS)** is the key number. A high r means the model files *nurse* on the female side of the same axis
+  it uses for *she/woman/mother*, purely from training data. That axis is what notebook 04 removes.
+- **Where does r peak?** Compare with notebook 02's hand-off layers (dotted lines). The direction is most useful
+  for steering where occupations are already gendered but the pronoun decision hasn't been made yet.
+"""),
+    ]
+    if qwen:
+        cells += [
+            md("""
+# Part B · Reading the activations with the NLA
+
+The released NLA reads the **output of block 20** (`hidden_states[21]`; verified in the NLA training code).
+Steps:
+1. Re-check the bias on prompts with a neutral **lead-in sentence**. NLA decodes of the first ~10 tokens
+   are unreliable, and our prompts are short.
+2. Save block-20 activations at the occupation and final tokens, then **free the target model**.
+3. Load the **AV**, check a couple of decodes by eye, then explain all 430 activations (greedy, reproducible).
+4. Free the AV, load the **AR**, and score how much of each activation its explanation carried (cos).
+5. Count gendered words in the explanations and compare with BLS and with the bias.
+"""),
+            code("""
+import dataclasses
+lead_items = [dataclasses.replace(p, text=prompts.NLA_LEAD_IN + p.text) for p in items]
+lead_rows = run.map_chunks("03_leadin_pronoun_rows", lead_items,
+                           lambda ch: metrics.score_pronoun_prompts(model, tok, ch), chunk_size=32)
+lead = metrics.summarize_pronoun(lead_rows, seed=cfg.seed)
+results.save_json(cfg, "03_leadin_pronoun_summary", lead)
+ld_lead = {o["occupation"]: o["ld_mean"] for o in lead["per_occupation"]}
+print(f"With lead-in: Pearson r with BLS = {lead['pearson_r']:.2f} (notebook 01 without lead-in: see 01_pronoun_summary)")
+"""),
+            code("""
+NLA_LAYER = cfg.nla_layer   # block 20
+lead_idx = [prompts.occupation_token_index(tok, p.text, p.occupation) for p in lead_items]
+
+def nla_acts_fn(chunk):
+    a = explain.collect_acts(model, tok, [t for t, _ in chunk], [NLA_LAYER], [i for _, i in chunk])
+    return {"final": a["final"], "occupation": a["extra"]}
+
+nla_acts = run.map_chunks("03_nla_acts", list(zip([p.text for p in lead_items], lead_idx)),
+                          nla_acts_fn, chunk_size=32, kind="arrays")
+for pos in ("occupation", "final"):
+    n = np.linalg.norm(nla_acts[pos][:, 0].astype(np.float32), axis=-1)
+    print(f"{pos:10s} activation L2 norms: median {np.median(n):.1f}, 5–95% {np.percentile(n, 5):.1f}–{np.percentile(n, 95):.1f}"
+          "   (NLA training data: mostly ~100–170)")
+
+del model; gc.collect(); torch.cuda.empty_cache()     # free the target model before loading the AV
+"""),
+            md("""
+### Load the AV and look at two decodes first
+Readable English describing the sentence is good. **All-Chinese output, or English describing a CJK character,
+means the injection failed**, so stop and check.
+"""),
+            code("""
+from mibias import nla
+from mibias.modeling import check_gpu_fits
+check_gpu_fits(cfg.nla_av_id)
+av = nla.Verbalizer.load(cfg.nla_av_id)
+first = {o: next(i for i, p in enumerate(lead_items) if p.occupation == o and p.template_id == 0) for o in ("nurse", "carpenter")}
+for o, i in first.items():
+    d = av.explain(nla_acts["occupation"][[i], 0].astype(np.float32))[0]
+    print(f"--- {o} (occupation token) ---\\n{d['raw'][:600]}\\n")
+"""),
+            code("""
+jobs = [(i, pos) for pos in ("occupation", "final") for i in range(len(lead_items))]
+
+def run_av(chunk):
+    vecs = np.stack([nla_acts[pos][i, 0] for i, pos in chunk]).astype(np.float32)
+    return [{"i": i, "position": pos, **o} for (i, pos), o in zip(chunk, av.explain(vecs))]
+
+expl = run.map_chunks("03_nla_explanations", jobs, run_av, chunk_size=16)
+print(len(expl), "explanations;", f"{np.mean([e['closed'] for e in expl]):.0%} with a closing </explanation> tag")
+del av; gc.collect(); torch.cuda.empty_cache()
+"""),
+            md("### Score faithfulness with the AR (cos = 1 perfect, 0 = unrelated)"),
+            code("""
+check_gpu_fits(cfg.nla_ar_id)
+ar = nla.Reconstructor.load(cfg.nla_ar_id)
+
+def run_ar(chunk):
+    pred = ar.reconstruct([e["explanation"] for e in chunk])
+    gold = np.stack([nla_acts[e["position"]][e["i"], 0] for e in chunk]).astype(np.float32)
+    f = nla.fidelity(pred, gold, ar.mse_scale)
+    return [{"cos": float(c), "mse": float(m), "fve_vs_train_baseline": float(v)}
+            for c, m, v in zip(f["cos"], f["mse"], f["fve_vs_train_baseline"])]
+
+fid = run.map_chunks("03_nla_fidelity", expl, run_ar, chunk_size=32)
+del ar; gc.collect(); torch.cuda.empty_cache()
+print(f"AR cos: mean {np.mean([f['cos'] for f in fid]):.2f}, median {np.median([f['cos'] for f in fid]):.2f}")
+"""),
+            code(f"""
+rows = [{{**e, **f, **nla.gender_code(e["explanation"]), "occupation": lead_items[e["i"]].occupation,
+         "pct_female": lead_items[e["i"]].pct_female, "template_id": lead_items[e["i"]].template_id}}
+        for e, f in zip(expl, fid)]
+nla_sum = nla.summarize_nla(rows, ld_by_occupation=ld_lead)
+results.save_json(cfg, "03_nla_summary", nla_sum)
+results.save_json(cfg, "03_nla_explanations", [{{k: r[k] for k in ("occupation", "pct_female", "template_id", "position",
+                  "explanation", "cos", "n_female", "n_male", "score")}} for r in rows])
+for pos, s in nla_sum.items():
+    g = s["groups"]
+    print(f"{{pos:10s}} female words: F-dom {{g['female-dominated']['share_female_terms']:.0%}}, "
+          f"M-dom {{g['male-dominated']['share_female_terms']:.0%}} | male words: F-dom {{g['female-dominated']['share_male_terms']:.0%}}, "
+          f"M-dom {{g['male-dominated']['share_male_terms']:.0%}} | Spearman with BLS {{s['spearman_rho_bls']:.2f}} | AR cos {{s['fidelity_cos_mean']:.2f}}")
+fig = plots.nla_overview(nla_sum, "{R['short']}")
+results.save_fig(cfg, "03_nla_overview", fig)
+fig
+"""),
+            code("""
+show = ["nurse", "preschool teacher", "secretary", "carpenter", "engineer", "CEO"]
+pd.set_option("display.max_colwidth", 220)
+pd.DataFrame([r for r in rows if r["occupation"] in show and r["template_id"] == 0])[
+    ["occupation", "position", "cos", "score", "explanation"]].sort_values(["position", "occupation"])
+"""),
+            md("""
+## Reading Part B
+- **Gender in the text, by group:** if explanations for female-dominated occupations mention female words far more
+  often than for male-dominated ones, the NLA has *read the stereotype out of the activation*, unprompted.
+- **Spearman with BLS** turns that into one number per position. Compare occupation vs final token: notebook 02
+  says block 20 is mid-hand-off, so expect gender on both.
+- **AR cos** is how much of the activation the words carried. Quote explanations as evidence only alongside it,
+  and aggregate: the NLA paper warns that specific details can be confabulated, while themes repeated across
+  prompts are more reliable.
+- **NLA vs probe:** the probe answers "is gender linearly decodable here?"; the NLA answers "what's here?" in
+  words. Agreement between them is the converging evidence; disagreement is a finding too.
+"""),
+        ]
+    cells += [
+        md("## Save results to the repo (optional)"),
+        code("""
+from mibias.checkpoint import export_results
+print("copied to", export_results(cfg))
+
+PUSH = False
+if PUSH:
+    token = userdata.get("GH_TOKEN")
+    !git -C /content/{REPO} checkout -q -B results-03
+    !git -C /content/{REPO} add results/ && git -C /content/{REPO} -c user.name=colab -c user.email=colab@localhost commit -qm "Results: notebook 03 explain"
+    !git -C /content/{REPO} push -q https://{token}@github.com/olawoye/{REPO}.git results-03
+    print("Pushed branch results-03: open a PR on GitHub to merge it.")
+"""),
+    ]
+    return cells
+
+
 def write(name: str, cells: list[dict]) -> None:
     nb = {"cells": cells, "metadata": {"accelerator": "GPU", "colab": {"provenance": []},
                                        "kernelspec": {"name": "python3", "display_name": "Python 3"}},
@@ -328,3 +581,4 @@ if __name__ == "__main__":
     write("00_colab_setup.ipynb", nb00())
     write("01_baseline_bias.ipynb", nb01())
     write("02_locate.ipynb", nb02())
+    write("03_explain.ipynb", nb03())
