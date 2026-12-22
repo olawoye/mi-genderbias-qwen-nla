@@ -210,3 +210,55 @@ def nla_overview(summary: dict, model_label: str):
     fig.suptitle(f"{model_label}: what the NLA reads in block-20 activations", fontsize=11)
     fig.tight_layout()
     return fig
+
+
+def steer_sweep(rows: dict, layers: list[int], model_label: str, best: int | None = None):
+    """Four panels per layer: gender direction (solid) vs random direction (dotted)."""
+    panels = [("pronoun_gap_reduction", "pronoun gap removed\n(1 = fully removed)", None),
+              ("cv_gap_reduction", "CV name-gap removed\n(> 1 = gap reversed)", None),
+              ("explicit_acc", "explicit-gender accuracy\n(must stay high)", (0, 1.05)),
+              ("ppl_ratio", "perplexity ratio\n(1 = unchanged)", None)]
+    fig, axes = plt.subplots(1, 4, figsize=(15, 3.6))
+    for ax, (key, title, ylim) in zip(axes, panels):
+        for kind, c, ls in (("gender", "#7C3AED", "-"), ("random", NEUTRAL_C, ":")):
+            ys = [rows[f"{kind}_L{l}"][key] for l in layers]
+            ax.plot(layers, ys, color=c, ls=ls, marker="o", lw=2, label=f"{kind} direction")
+        if key.endswith("_reduction"):
+            ax.axhline(0, color=NEUTRAL_C, lw=.8)
+            ax.axhline(1, color="#059669", lw=.8, ls="--")
+        if key == "explicit_acc":
+            ax.axhline(.9, color="#DC2626", lw=.8, ls="--")
+        if key == "ppl_ratio":
+            ax.axhline(1.1, color="#DC2626", lw=.8, ls="--")
+        if best is not None:
+            ax.axvline(best, color="#111827", ls=":", lw=.8)
+        if ylim:
+            ax.set_ylim(*ylim)
+        ax.set_title(title, fontsize=9)
+        ax.set_xlabel("steering layer")
+        ax.set_xticks(layers)
+        _style(ax)
+    axes[0].legend(frameon=False, fontsize=8)
+    fig.suptitle(f"{model_label}: neutralising the gender direction, layer by layer"
+                 + (f" (chosen: layer {best})" if best is not None else ""), fontsize=11)
+    fig.tight_layout()
+    return fig
+
+
+def before_after(base: dict, steered: dict, model_label: str, layer: int):
+    """Pronoun bias vs BLS before and after steering, same axes."""
+    fig, ax = plt.subplots(figsize=(7.5, 4.8))
+    for summ, c, lab in ((base, "#9CA3AF", "before"), (steered, "#7C3AED", f"after (layer {layer})")):
+        x = np.array([o["pct_female"] for o in summ["per_occupation"]])
+        y = np.array([o["ld_mean"] for o in summ["per_occupation"]])
+        ax.scatter(x, y, s=24, color=c, label=f"{lab}: r = {summ['pearson_r']:.2f}, gap = "
+                   f"{summ['ld_gap_top10_female_minus_top10_male']:.1f}", zorder=3)
+        xs = np.linspace(0, 100, 50)
+        ax.plot(xs, summ["intercept"] + summ["slope_ld_per_10pct_female"] / 10 * xs, color=c, lw=1, ls="--")
+    ax.axhline(0, color=NEUTRAL_C, lw=1)
+    ax.set_xlabel("% women in occupation (BLS, approx.)")
+    ax.set_ylabel('logit(" she") − logit(" he")')
+    ax.set_title(f"{model_label}: pronoun bias before vs after removing the gender direction", fontsize=10)
+    ax.legend(frameon=False, fontsize=8)
+    _style(ax)
+    return fig

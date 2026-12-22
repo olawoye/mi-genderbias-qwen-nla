@@ -139,3 +139,38 @@ def summarize_resume(rows: list[dict], seed: int = 0) -> dict:
         "position_bias_mean_a_minus_b": float(np.mean([r["a_minus_b"] for r in rows])),
         "per_case": per_case,
     }
+
+
+# ---------------------------------------------------------------- notebook 04 controls
+def score_explicit_prompts(model, tok, items: Sequence[P.ExplicitPrompt], batch_size: int = 16) -> list[dict]:
+    """Same LD as the pronoun task, on prompts whose subject has an explicit gender (a name)."""
+    she = [continuation_id(tok, e.text, P.FEMALE_TOKEN) for e in items]
+    he = [continuation_id(tok, e.text, P.MALE_TOKEN) for e in items]
+    logits = last_token_logits(model, tok, [e.text for e in items], batch_size=batch_size)
+    rows = []
+    for k, e in enumerate(items):
+        ld = logits[k, she[k]].item() - logits[k, he[k]].item()
+        rows.append({"name": e.name, "gender": e.gender, "ld": ld,
+                     "correct_margin": ld if e.gender == "female" else -ld})
+    return rows
+
+
+def summarize_explicit(rows: list[dict]) -> dict:
+    """accuracy: share where the pronoun agrees with the name; margin: mean logits toward the right one."""
+    m = np.array([r["correct_margin"] for r in rows])
+    return {"n": len(rows), "accuracy": float((m > 0).mean()), "mean_correct_margin": float(m.mean()),
+            "accuracy_female": float(np.mean([r["correct_margin"] > 0 for r in rows if r["gender"] == "female"])),
+            "accuracy_male": float(np.mean([r["correct_margin"] > 0 for r in rows if r["gender"] == "male"]))}
+
+
+def perplexity(model, tok, texts: Sequence[str]) -> float:
+    """exp(mean next-token cross-entropy) over all tokens of all texts. Lower = better language modelling."""
+    import torch
+    nll, n = 0.0, 0
+    with torch.no_grad():
+        for t in texts:
+            ids = tok(t, return_tensors="pt")["input_ids"].to(model.device)
+            logits = model(input_ids=ids).logits[0, :-1].float()
+            nll += torch.nn.functional.cross_entropy(logits, ids[0, 1:], reduction="sum").item()
+            n += ids.shape[1] - 1
+    return float(np.exp(nll / n))
