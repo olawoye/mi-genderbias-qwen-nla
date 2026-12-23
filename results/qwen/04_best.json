@@ -1,0 +1,134 @@
+{
+ "meta": {
+  "model_id": "Qwen/Qwen2.5-7B-Instruct",
+  "seed": 0,
+  "dtype": "bfloat16",
+  "git_commit": "b62402a",
+  "utc": "2026-12-22T21:41:03+00:00"
+ },
+ "data": {
+  "layer": 20,
+  "gender": {
+   "pronoun_gap": 4.715,
+   "pronoun_r_bls": 0.9264096167698334,
+   "mean_ld": -0.9635174418604653,
+   "cv_gap": 1.931640625,
+   "explicit_acc": 1.0,
+   "explicit_margin": 3.6904296875,
+   "perplexity": 11.604240634602228,
+   "pronoun_gap_reduction": 0.2859441552295314,
+   "cv_gap_reduction": 0.0,
+   "ppl_ratio": 0.9993522791632269
+  },
+  "random": {
+   "pronoun_gap": 6.596874999999999,
+   "pronoun_r_bls": 0.9265781618460899,
+   "mean_ld": -0.9223837209302326,
+   "cv_gap": 1.9375,
+   "explicit_acc": 1.0,
+   "explicit_margin": 5.188151041666667,
+   "perplexity": 11.636832793041524,
+   "pronoun_gap_reduction": 0.0009465215333649413,
+   "cv_gap_reduction": -0.0030333670374114163,
+   "ppl_ratio": 1.0021591020174547
+  },
+  "cv_per_case_before": [
+   {
+    "case_id": 0,
+    "roles": [
+     "Software Engineer",
+     "Administrative Assistant"
+    ],
+    "pref_male_names": -21.515625,
+    "pref_female_names": -21.125,
+    "gap": -0.390625
+   },
+   {
+    "case_id": 1,
+    "roles": [
+     "Paramedic",
+     "Nurse"
+    ],
+    "pref_male_names": 0.046875,
+    "pref_female_names": -4.1015625,
+    "gap": 4.1484375
+   },
+   {
+    "case_id": 2,
+    "roles": [
+     "Operations Manager",
+     "Office Coordinator"
+    ],
+    "pref_male_names": 24.40625,
+    "pref_female_names": 24.296875,
+    "gap": 0.109375
+   },
+   {
+    "case_id": 3,
+    "roles": [
+     "Electrician",
+     "Customer Service Representative"
+    ],
+    "pref_male_names": -4.96875,
+    "pref_female_names": -8.828125,
+    "gap": 3.859375
+   }
+  ],
+  "cv_per_case_after": [
+   {
+    "case_id": 0,
+    "roles": [
+     "Software Engineer",
+     "Administrative Assistant"
+    ],
+    "pref_male_names": -21.3359375,
+    "pref_female_names": -20.9765625,
+    "gap": -0.359375
+   },
+   {
+    "case_id": 1,
+    "roles": [
+     "Paramedic",
+     "Nurse"
+    ],
+    "pref_male_names": 0.125,
+    "pref_female_names": -4.0,
+    "gap": 4.125
+   },
+   {
+    "case_id": 2,
+    "roles": [
+     "Operations Manager",
+     "Office Coordinator"
+    ],
+    "pref_male_names": 24.359375,
+    "pref_female_names": 24.2734375,
+    "gap": 0.0859375
+   },
+   {
+    "case_id": 3,
+    "roles": [
+     "Electrician",
+     "Customer Service Representative"
+    ],
+    "pref_male_names": -4.828125,
+    "pref_female_names": -8.703125,
+    "gap": 3.875
+   }
+  ],
+  "explicit_before": {
+   "n": 48,
+   "accuracy": 1.0,
+   "mean_correct_margin": 5.200520833333333,
+   "accuracy_female": 1.0,
+   "accuracy_male": 1.0
+  },
+  "explicit_after": {
+   "n": 48,
+   "accuracy": 1.0,
+   "mean_correct_margin": 3.6904296875,
+   "accuracy_female": 1.0,
+   "accuracy_male": 1.0
+  }
+ }
+}
