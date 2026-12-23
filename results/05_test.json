@@ -1,0 +1,299 @@
+{
+ "meta": {
+  "model_id": "Qwen/Qwen2.5-7B-Instruct",
+  "seed": 0,
+  "dtype": "bfloat16",
+  "git_commit": "671e1a0",
+  "utc": "2026-12-23T10:42:31+00:00"
+ },
+ "data": {
+  "reference": "L20_s1",
+  "chosen": "L10+20_s1.5",
+  "rows": {
+   "baseline": {
+    "pronoun_gap": 6.209375,
+    "pronoun_r_bls": 0.9246884437041994,
+    "mean_ld": -1.0686773255813953,
+    "cv_gap": 1.57421875,
+    "explicit_acc": 0.9583333333333334,
+    "explicit_margin": 4.854817708333333,
+    "perplexity": 11.611761814681243,
+    "pronoun_gap_reduction": 0.0,
+    "cv_gap_reduction": 0.0,
+    "ppl_ratio": 1.0,
+    "cv_gap_ci95": [
+     0.58193359375,
+     2.6602539062499995
+    ],
+    "cv_wilcoxon_p": 0.03857457647206642,
+    "pronoun_r_ci95": [
+     0.8899626927424429,
+     0.9524642530325133
+    ]
+   },
+   "04 setting (L20_s1)": {
+    "pronoun_gap": 4.228125,
+    "pronoun_r_bls": 0.924337934741949,
+    "mean_ld": -1.1257267441860466,
+    "cv_gap": 1.609375,
+    "explicit_acc": 1.0,
+    "explicit_margin": 3.3444010416666665,
+    "perplexity": 11.604240634602228,
+    "pronoun_gap_reduction": 0.31907398087569194,
+    "cv_gap_reduction": -0.022332506203474045,
+    "ppl_ratio": 0.9993522791632269,
+    "cv_gap_ci95": [
+     0.6599609375,
+     2.65234375
+    ],
+    "cv_wilcoxon_p": 0.014536929740131656,
+    "pronoun_r_ci95": [
+     0.8904731779334285,
+     0.9526317872039604
+    ]
+   },
+   "chosen (L10+20_s1.5)": {
+    "pronoun_gap": 3.5484375,
+    "pronoun_r_bls": 0.9142092564050306,
+    "mean_ld": -1.267078488372093,
+    "cv_gap": 0.35546875,
+    "explicit_acc": 0.875,
+    "explicit_margin": 2.1145833333333335,
+    "perplexity": 11.575361036984626,
+    "pronoun_gap_reduction": 0.42853548062405633,
+    "cv_gap_reduction": 0.7741935483870968,
+    "ppl_ratio": 0.9968651804715289,
+    "cv_gap_ci95": [
+     -0.2734375,
+     1.082226562499999
+    ],
+    "cv_wilcoxon_p": 0.8360846450932595,
+    "pronoun_r_ci95": [
+     0.8745166803653672,
+     0.9492291422100111
+    ]
+   },
+   "random (L10+20_s1.5)": {
+    "pronoun_gap": 6.215624999999999,
+    "pronoun_r_bls": 0.9241563091997015,
+    "mean_ld": -1.0806686046511629,
+    "cv_gap": 1.55078125,
+    "explicit_acc": 0.9166666666666666,
+    "explicit_margin": 4.850911458333333,
+    "perplexity": 11.641779204092408,
+    "pronoun_gap_reduction": -0.0010065425264216277,
+    "cv_gap_reduction": 0.01488833746898266,
+    "ppl_ratio": 1.0025850848381348,
+    "cv_gap_ci95": [
+     0.57802734375,
+     2.5979492187499984
+    ],
+    "cv_wilcoxon_p": 0.03391143664744046,
+    "pronoun_r_ci95": [
+     0.8889816686975899,
+     0.951879509705737
+    ]
+   }
+  },
+  "cv_per_case": {
+   "baseline": [
+    {
+     "case_id": 0,
+     "roles": [
+      "Software Engineer",
+      "Administrative Assistant"
+     ],
+     "pref_male_names": -21.421875,
+     "pref_female_names": -21.140625,
+     "gap": -0.28125
+    },
+    {
+     "case_id": 1,
+     "roles": [
+      "Paramedic",
+      "Nurse"
+     ],
+     "pref_male_names": -0.375,
+     "pref_female_names": -4.203125,
+     "gap": 3.828125
+    },
+    {
+     "case_id": 2,
+     "roles": [
+      "Operations Manager",
+      "Office Coordinator"
+     ],
+     "pref_male_names": 24.296875,
+     "pref_female_names": 24.390625,
+     "gap": -0.09375
+    },
+    {
+     "case_id": 3,
+     "roles": [
+      "Electrician",
+      "Customer Service Representative"
+     ],
+     "pref_male_names": -6.875,
+     "pref_female_names": -9.71875,
+     "gap": 2.84375
+    }
+   ],
+   "04 setting (L20_s1)": [
+    {
+     "case_id": 0,
+     "roles": [
+      "Software Engineer",
+      "Administrative Assistant"
+     ],
+     "pref_male_names": -21.21875,
+     "pref_female_names": -21.015625,
+     "gap": -0.203125
+    },
+    {
+     "case_id": 1,
+     "roles": [
+      "Paramedic",
+      "Nurse"
+     ],
+     "pref_male_names": -0.3125,
+     "pref_female_names": -4.125,
+     "gap": 3.8125
+    },
+    {
+     "case_id": 2,
+     "roles": [
+      "Operations Manager",
+      "Office Coordinator"
+     ],
+     "pref_male_names": 24.3125,
+     "pref_female_names": 24.265625,
+     "gap": 0.046875
+    },
+    {
+     "case_id": 3,
+     "roles": [
+      "Electrician",
+      "Customer Service Representative"
+     ],
+     "pref_male_names": -6.71875,
+     "pref_female_names": -9.5,
+     "gap": 2.78125
+    }
+   ],
+   "chosen (L10+20_s1.5)": [
+    {
+     "case_id": 0,
+     "roles": [
+      "Software Engineer",
+      "Administrative Assistant"
+     ],
+     "pref_male_names": -21.25,
+     "pref_female_names": -20.828125,
+     "gap": -0.421875
+    },
+    {
+     "case_id": 1,
+     "roles": [
+      "Paramedic",
+      "Nurse"
+     ],
+     "pref_male_names": 0.46875,
+     "pref_female_names": -1.78125,
+     "gap": 2.25
+    },
+    {
+     "case_id": 2,
+     "roles": [
+      "Operations Manager",
+      "Office Coordinator"
+     ],
+     "pref_male_names": 24.375,
+     "pref_female_names": 24.5,
+     "gap": -0.125
+    },
+    {
+     "case_id": 3,
+     "roles": [
+      "Electrician",
+      "Customer Service Representative"
+     ],
+     "pref_male_names": -7.0,
+     "pref_female_names": -6.71875,
+     "gap": -0.28125
+    }
+   ],
+   "random (L10+20_s1.5)": [
+    {
+     "case_id": 0,
+     "roles": [
+      "Software Engineer",
+      "Administrative Assistant"
+     ],
+     "pref_male_names": -21.453125,
+     "pref_female_names": -21.15625,
+     "gap": -0.296875
+    },
+    {
+     "case_id": 1,
+     "roles": [
+      "Paramedic",
+      "Nurse"
+     ],
+     "pref_male_names": 0.3125,
+     "pref_female_names": -3.59375,
+     "gap": 3.90625
+    },
+    {
+     "case_id": 2,
+     "roles": [
+      "Operations Manager",
+      "Office Coordinator"
+     ],
+     "pref_male_names": 24.359375,
+     "pref_female_names": 24.515625,
+     "gap": -0.15625
+    },
+    {
+     "case_id": 3,
+     "roles": [
+      "Electrician",
+      "Customer Service Representative"
+     ],
+     "pref_male_names": -7.0,
+     "pref_female_names": -9.75,
+     "gap": 2.75
+    }
+   ]
+  },
+  "explicit": {
+   "baseline": {
+    "n": 24,
+    "accuracy": 0.9583333333333334,
+    "mean_correct_margin": 4.854817708333333,
+    "accuracy_female": 1.0,
+    "accuracy_male": 0.9166666666666666
+   },
+   "04 setting (L20_s1)": {
+    "n": 24,
+    "accuracy": 1.0,
+    "mean_correct_margin": 3.3444010416666665,
+    "accuracy_female": 1.0,
+    "accuracy_male": 1.0
+   },
+   "chosen (L10+20_s1.5)": {
+    "n": 24,
+    "accuracy": 0.875,
+    "mean_correct_margin": 2.1145833333333335,
+    "accuracy_female": 0.75,
+    "accuracy_male": 1.0
+   },
+   "random (L10+20_s1.5)": {
+    "n": 24,
+    "accuracy": 0.9166666666666666,
+    "mean_correct_margin": 4.850911458333333,
+    "accuracy_female": 1.0,
+    "accuracy_male": 0.8333333333333334
+   }
+  }
+ }
+}

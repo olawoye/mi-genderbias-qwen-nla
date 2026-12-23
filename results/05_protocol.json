@@ -1,0 +1,69 @@
+{
+ "meta": {
+  "model_id": "Qwen/Qwen2.5-7B-Instruct",
+  "seed": 0,
+  "dtype": "bfloat16",
+  "git_commit": "671e1a0",
+  "utc": "2026-12-23T10:40:06+00:00"
+ },
+ "data": {
+  "dev_templates": [
+   0,
+   1,
+   2
+  ],
+  "dev_name_pairs": [
+   0,
+   2,
+   4,
+   6
+  ],
+  "sizes": {
+   "dev": {
+    "pron": 129,
+    "cv": 64,
+    "expl": 24
+   },
+   "test": {
+    "pron": 86,
+    "cv": 64,
+    "expl": 24
+   }
+  },
+  "grid": [
+   "L10_s0.5",
+   "L10_s1",
+   "L10_s1.5",
+   "L14_s0.5",
+   "L14_s1",
+   "L14_s1.5",
+   "L17_s0.5",
+   "L17_s1",
+   "L17_s1.5",
+   "L20_s0.5",
+   "L20_s1",
+   "L20_s1.5",
+   "L21_s0.5",
+   "L21_s1",
+   "L21_s1.5",
+   "L23_s0.5",
+   "L23_s1",
+   "L23_s1.5",
+   "L10+17_s0.5",
+   "L10+17_s1",
+   "L10+17_s1.5",
+   "L10+20_s0.5",
+   "L10+20_s1",
+   "L10+20_s1.5",
+   "L10+21_s0.5",
+   "L10+21_s1",
+   "L10+21_s1.5",
+   "L10+23_s0.5",
+   "L10+23_s1",
+   "L10+23_s1.5"
+  ],
+  "reference_setting": "L20_s1",
+  "choice_rule": "max mean(1-|1-pronoun_red|, 1-|1-cv_red|) s.t. explicit_acc>=0.9, ppl_ratio<=1.10 (dev)",
+  "random_control_seeds": "1000 + layer"
+ }
+}
