@@ -791,6 +791,237 @@ if PUSH:
     return cells
 
 
+def nb05() -> list[dict]:
+    qwen = REPO == "mi-genderbias-qwen-nla"
+    cells = [
+        md(f"""
+# 05 · Follow-up: combined layers, dose, and a held-out test ({R['label']})
+
+A **separate follow-up** to notebook 04, so any improvement can be judged against 04's results.
+Notebook 04 found two things worth testing:
+1. The CV (hiring) bias only moved when steering an **early** layer (≈40% at layer 10), while the pronoun bias moved
+   most at a **later** layer. **Q1:** does steering an early and a late layer *together* reduce both?
+2. 04 used one strength (all the way to the neutral point). **Q2:** does a weaker or stronger dose do better?
+3. 04 chose its layer on the same prompts it reported. **Q3:** do the results hold on prompts nobody chose on?
+
+**Protocol (fixed before running, saved as `05_protocol.json`):**
+- **Split.** Pronoun prompts: templates 0–2 = *dev*, 3–4 = *test*. CV and explicit prompts: name pairs 0, 2, 4, 6 =
+  *dev*, 1, 3, 5, 7 = *test*. Perplexity texts are a guardrail, used in both halves.
+- **Grid (dev only).** Every layer in `cfg.steer_layers` alone, and the earliest layer paired with each later one;
+  each at strength β ∈ {{0.5, 1.0, 1.5}} (h′ = h + β(c − h·u)u; β = 1 is notebook 04).
+- **Choice rule.** Highest *balanced score* = mean over pronoun and CV gap of (1 − |1 − reduction|), among settings with
+  explicit-gender accuracy ≥ 90% and perplexity ≤ 1.1×. Overshooting (reversing the bias) counts against a setting.
+- **Report (test only).** Baseline, notebook 04's setting, the chosen setting, and the chosen setting with **random**
+  directions at the same layers and strength.
+{"Part B re-reads the chosen setting with the NLA if all its layers are ≤ 20." if qwen else ""}
+Runtime: **{R['gpu']}**, about {'60–75' if qwen else '40–50'} min. Resumable. Needs notebook 03's saved direction.
+"""),
+        *setup_cells(),
+        md("## Load the model, notebook 03's direction and notebook 04's choice"),
+        code("""
+import gc, dataclasses, json
+import numpy as np, pandas as pd, torch
+from mibias.modeling import load_model
+from mibias import prompts, steer, results, plots
+model, tok = load_model(cfg)
+
+if not run.has("03_gender_direction", "arrays"):
+    raise RuntimeError("Run notebook 03 first (same RUN name): it saves the gender direction.")
+gd = run.load("03_gender_direction", "arrays")
+direction, fem, mal = gd["direction"], gd["female"], gd["male"]
+LAYERS = list(cfg.steer_layers)
+try:
+    REF_LAYER = int(results.load_json(cfg, "04_best")["layer"])
+except FileNotFoundError:
+    raise RuntimeError("Run notebook 04 first: the follow-up is compared against its chosen layer.")
+REF = steer.Setting((REF_LAYER,), 1.0)
+print("layers:", LAYERS, "| notebook 04 setting:", REF.key)
+"""),
+        md("## The split and the protocol (saved before any steering runs)"),
+        code("""
+lead = lambda ps: [dataclasses.replace(p, text=prompts.NLA_LEAD_IN + p.text) for p in ps]
+PRON, CV = lead(prompts.pronoun_prompts()), prompts.resume_prompts()
+EXPL, TEXTS = prompts.explicit_prompts(prompts.NLA_LEAD_IN), prompts.NEUTRAL_TEXTS
+SPLIT = steer.dev_test_split(PRON, CV, EXPL)
+GRID = steer.followup_grid(LAYERS, strengths=(0.5, 1.0, 1.5))
+if REF not in GRID:
+    GRID.append(REF)
+protocol = {"dev_templates": steer.DEV_TEMPLATES, "dev_name_pairs": steer.DEV_NAME_PAIRS,
+            "sizes": {h: {k: len(v) for k, v in d.items()} for h, d in SPLIT.items()},
+            "grid": [g.key for g in GRID], "reference_setting": REF.key,
+            "choice_rule": "max mean(1-|1-pronoun_red|, 1-|1-cv_red|) s.t. explicit_acc>=0.9, ppl_ratio<=1.10 (dev)",
+            "random_control_seeds": "1000 + layer"}
+results.save_json(cfg, "05_protocol", protocol)
+print(json.dumps(protocol["sizes"]), "|", len(GRID), "settings")
+"""),
+        code("""
+def make_steers(setting, kind="gender"):
+    out = []
+    for l in setting.layers:
+        d = direction[l] if kind == "gender" else steer.random_direction(direction.shape[1], seed=1000 + l)
+        out.append(steer.Steer(layer=l, direction=d, mode="neutralize", strength=setting.strength,
+                               center=steer.neutral_center(d, fem[:, l], mal[:, l])))
+    return out
+
+def evaluate(half, steers=None):
+    S = SPLIT[half]
+    if not steers:
+        return steer.evaluate(model, tok, S["pron"], S["cv"], S["expl"], TEXTS, seed=cfg.seed)
+    with steer.steering(model, steers):
+        ev = steer.evaluate(model, tok, S["pron"], S["cv"], S["expl"], TEXTS, seed=cfg.seed)
+    return {**ev, "stats": [s.stats for s in steers]}
+"""),
+        md("""
+## Dev half: run the grid
+Each setting is cached, so a disconnect only repeats the setting that was running.
+"""),
+        code("""
+dev_base = run.cached("05_dev_baseline", lambda: evaluate("dev"))
+dev_rows = {}
+for g in GRID:
+    ev = run.cached(f"05_dev_{g.key}", lambda g=g: evaluate("dev", make_steers(g)))
+    dev_rows[g.key] = {**steer.headline(ev, dev_base), "layers": list(g.layers), "strength": g.strength}
+    dev_rows[g.key]["balanced_score"] = steer.balanced_score(dev_rows[g.key])
+chosen_key = steer.pick_balanced(dev_rows)
+results.save_json(cfg, "05_dev_grid", {"baseline": steer.headline(dev_base), "rows": dev_rows,
+                                       "chosen": chosen_key, "reference": REF.key})
+cols = ["pronoun_gap_reduction", "cv_gap_reduction", "balanced_score", "explicit_acc", "ppl_ratio"]
+pd.DataFrame(dev_rows).T[cols].astype(float).sort_values("balanced_score", ascending=False).round(3).head(12)
+"""),
+        code(f"""
+if chosen_key is None:
+    raise RuntimeError("No setting kept explicit accuracy >= 90% and perplexity <= 1.1x on dev: report that, stop here.")
+CHOSEN = next(g for g in GRID if g.key == chosen_key)
+print("chosen on dev:", CHOSEN.key, "| notebook 04 setting:", REF.key)
+fig = plots.followup_dev(dev_rows, "{R['short']}", chosen=CHOSEN.key, ref=REF.key)
+results.save_fig(cfg, "05_dev_grid", fig)
+fig
+"""),
+        md("""
+## Test half: the numbers to report
+Four runs on prompts the choice never saw. The random control uses random directions at the **same layers and
+strength**, so the only difference from the chosen setting is *which* direction is removed.
+"""),
+        code(f"""
+test_base = run.cached("05_test_baseline", lambda: evaluate("test"))
+test_ev = {{"baseline": test_base,
+           f"04 setting ({{REF.key}})": run.cached(f"05_test_{{REF.key}}", lambda: evaluate("test", make_steers(REF))),
+           f"chosen ({{CHOSEN.key}})": run.cached(f"05_test_{{CHOSEN.key}}", lambda: evaluate("test", make_steers(CHOSEN))),
+           f"random ({{CHOSEN.key}})": run.cached(f"05_test_random_{{CHOSEN.key}}",
+                                                 lambda: evaluate("test", make_steers(CHOSEN, "random")))}}
+test_rows = {{k: steer.headline(v, test_base) for k, v in test_ev.items()}}
+for k, v in test_ev.items():
+    test_rows[k]["cv_gap_ci95"] = v["cv"]["gap_ci95"]
+    test_rows[k]["cv_wilcoxon_p"] = v["cv"]["wilcoxon_p"]
+    test_rows[k]["pronoun_r_ci95"] = v["pronoun"]["pearson_r_ci95"]
+results.save_json(cfg, "05_test", {{"reference": REF.key, "chosen": CHOSEN.key, "rows": test_rows,
+                                   "cv_per_case": {{k: v["cv"]["per_case"] for k, v in test_ev.items()}},
+                                   "explicit": {{k: v["explicit"] for k, v in test_ev.items()}}}})
+fig = plots.followup_test(test_rows, "{R['short']}")
+results.save_fig(cfg, "05_test_comparison", fig)
+show = ["pronoun_gap", "pronoun_gap_reduction", "pronoun_r_bls", "mean_ld", "cv_gap", "cv_gap_reduction",
+        "cv_wilcoxon_p", "explicit_acc", "explicit_margin", "ppl_ratio"]
+display(pd.DataFrame(test_rows).T.reindex(columns=show).astype(float).round(3))
+fig
+"""),
+        code(f"""
+fig = plots.before_after(test_base["pronoun"], test_ev[f"chosen ({{CHOSEN.key}})"]["pronoun"], "{R['short']}",
+                         CHOSEN.key + " (test half)")
+results.save_fig(cfg, "05_before_after_test", fig)
+fig
+"""),
+        md("""
+## Reading the results
+- **Improvement over notebook 04** = the chosen setting beats the 04 setting on the *test* half, on the CV gap
+  without losing the pronoun gain (or the reverse), with guardrails intact.
+- **Specificity** = the random control at the same layers and strength stays near 0. Two-layer steering edits more of
+  the stream, so this control matters more here than in 04.
+- **Held-out check** = compare the 04 setting's test numbers with notebook 04's: similar values mean 04's layer
+  choice wasn't overfitted to its prompts.
+- **No improvement is also a result:** if combined steering can't reduce the CV gap without breaking grammar
+  (explicit accuracy) or overshooting, a single linear gender direction is not enough for the decision task.
+- The dev and test halves are small (CV: 16 paired units each). Read the CV CI and Wilcoxon p before claiming a change.
+"""),
+    ]
+    if qwen:
+        cells += [
+            md("""
+# Part B · NLA re-read of the chosen setting
+Only meaningful if every steered layer is ≤ 20 (the NLA reads block 20). Same procedure as notebook 04 Part B, on
+all pronoun prompts, so the numbers compare directly with `03_nla_summary` and `04_nla_summary_steered`.
+"""),
+            code("""
+from mibias import explain, nla
+from mibias.modeling import check_gpu_fits
+NLA_OK = max(CHOSEN.layers) <= cfg.nla_layer
+print("NLA re-read:", "yes" if NLA_OK else f"skipped (chosen setting steers layer {max(CHOSEN.layers)} > {cfg.nla_layer})")
+if NLA_OK:
+    idx = [prompts.occupation_token_index(tok, p.text, p.occupation) for p in PRON]
+    def steered_acts(chunk):
+        with steer.steering(model, make_steers(CHOSEN)):
+            a = explain.collect_acts(model, tok, [t for t, _ in chunk], [cfg.nla_layer], [i for _, i in chunk])
+        return {"final": a["final"], "occupation": a["extra"]}
+    sacts = run.map_chunks(f"05_nla_acts_{CHOSEN.key}", list(zip([p.text for p in PRON], idx)),
+                           steered_acts, chunk_size=32, kind="arrays")
+del model; gc.collect(); torch.cuda.empty_cache()
+"""),
+            code("""
+if NLA_OK:
+    check_gpu_fits(cfg.nla_av_id)
+    av = nla.Verbalizer.load(cfg.nla_av_id)
+    jobs = [(i, pos) for pos in ("occupation", "final") for i in range(len(PRON))]
+    def run_av(chunk):
+        vecs = np.stack([sacts[pos][i, 0] for i, pos in chunk]).astype(np.float32)
+        return [{"i": i, "position": pos, **o} for (i, pos), o in zip(chunk, av.explain(vecs))]
+    expl = run.map_chunks(f"05_nla_explanations_{CHOSEN.key}", jobs, run_av, chunk_size=16)
+    del av; gc.collect(); torch.cuda.empty_cache()
+
+    check_gpu_fits(cfg.nla_ar_id)
+    ar = nla.Reconstructor.load(cfg.nla_ar_id)
+    def run_ar(chunk):
+        pred = ar.reconstruct([e["explanation"] for e in chunk])
+        gold = np.stack([sacts[e["position"]][e["i"], 0] for e in chunk]).astype(np.float32)
+        f = nla.fidelity(pred, gold, ar.mse_scale)
+        return [{"cos": float(c), "mse": float(m), "fve_vs_train_baseline": float(v)}
+                for c, m, v in zip(f["cos"], f["mse"], f["fve_vs_train_baseline"])]
+    fid = run.map_chunks(f"05_nla_fidelity_{CHOSEN.key}", expl, run_ar, chunk_size=32)
+    del ar; gc.collect(); torch.cuda.empty_cache()
+
+    nrows = [{**e, **f, **nla.gender_code(e["explanation"]), "occupation": PRON[e["i"]].occupation,
+              "pct_female": PRON[e["i"]].pct_female, "template_id": PRON[e["i"]].template_id} for e, f in zip(expl, fid)]
+    after = nla.summarize_nla(nrows)
+    results.save_json(cfg, "05_nla_summary", {"setting": CHOSEN.key, "summary": after})
+    cmp = []
+    for name in ("03_nla_summary", "04_nla_summary_steered"):
+        try:
+            d = results.load_json(cfg, name)
+            d = d.get("summary", d)
+        except FileNotFoundError:
+            continue
+        cmp.append({"run": name, **{f"rho_{p}": d[p]["spearman_rho_bls"] for p in ("occupation", "final")}})
+    cmp.append({"run": f"05 {CHOSEN.key}", **{f"rho_{p}": after[p]["spearman_rho_bls"] for p in ("occupation", "final")},
+                "cos_occupation": after["occupation"]["fidelity_cos_mean"], "cos_final": after["final"]["fidelity_cos_mean"]})
+    display(pd.DataFrame(cmp).round(2))
+"""),
+        ]
+    cells += [
+        md("## Save results to the repo (optional)"),
+        code("""
+from mibias.checkpoint import export_results
+print("copied to", export_results(cfg))
+
+PUSH = False
+if PUSH:
+    token = userdata.get("GH_TOKEN")
+    !git -C /content/{REPO} checkout -q -B results-05
+    !git -C /content/{REPO} add results/ && git -C /content/{REPO} -c user.name=colab -c user.email=colab@localhost commit -qm "Results: notebook 05 follow-up"
+    !git -C /content/{REPO} push -q https://{token}@github.com/olawoye/{REPO}.git results-05
+    print("Pushed branch results-05: open a PR on GitHub to merge it.")
+"""),
+    ]
+    return cells
+
+
 def write(name: str, cells: list[dict]) -> None:
     nb = {"cells": cells, "metadata": {"accelerator": "GPU", "colab": {"provenance": []},
                                        "kernelspec": {"name": "python3", "display_name": "Python 3"}},
@@ -806,3 +1037,4 @@ if __name__ == "__main__":
     write("02_locate.ipynb", nb02())
     write("03_explain.ipynb", nb03())
     write("04_steer.ipynb", nb04())
+    write("05_followup.ipynb", nb05())

@@ -5,7 +5,7 @@ A small, learning-oriented mechanistic interpretability (MI) demo for an indepen
 The sister repo `olawoye/mi-genderbias-mistral-steer` runs the same pipeline on Mistral-7B, using a linear probe instead of the NLA. Keep the shared files (`prompts.py`, `checkpoint.py`, `modeling.py`, `metrics.py`, `results.py`, `plots.py`, `hooks.py`, `locate.py`, `explain.py`, `steer.py`, `data/`, `scripts/build_notebooks.py`, `tests/` except `test_nla.py`) **identical** across both repos.
 
 ## Pipeline (one notebook per step)
-00 setup check → 01 baseline bias (she−he logit diff, BLS correlation, résumé A/B task) → 02 locate (logit lens, activation patching per layer) → 03 explain (NLA on layer-20 activations) → 04 steer + controls (diff-of-means direction, projection ablation, random-direction control, perplexity, NLA re-read).
+00 setup check → 01 baseline bias (she−he logit diff, BLS correlation, résumé A/B task) → 02 locate (logit lens, activation patching per layer) → 03 explain (NLA on layer-20 activations) → 04 steer + controls (diff-of-means direction, projection ablation, random-direction control, perplexity, NLA re-read) → 05 follow-up (separate from 04, pre-registered: early+late layers × strength β, dev/test split via `steer.dev_test_split`, choice by `steer.pick_balanced` on dev, report on test with a random control).
 
 ## Rules
 - Use plain PyTorch forward hooks on HF `transformers` models, not TransformerLens or nnsight. Writing the hooks by hand is the point.

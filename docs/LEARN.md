@@ -65,6 +65,30 @@ They're trained together (supervised warm-start, then reinforcement learning) to
 
 ---
 
+## Follow-up: combined layers, dose and a held-out test (notebook 05)
+Notebook 04 left three open questions, so notebook 05 is a **separate, pre-registered follow-up** whose results are
+judged against 04's rather than replacing them.
+
+- **Q1: combine layers.** In 04, the CV (hiring) bias only moved at an early layer (≈40% at layer 10), while the
+  pronoun bias moved most later. 05 neutralises an early and a late layer *together*.
+- **Q2: dose.** h′ = h + β(c − h·u)u. β = 1 is notebook 04, β = 0.5 goes half-way to the neutral point, and
+  β = 1.5 over-corrects past it.
+- **Q3: overfitting.** 04 chose its layer on the prompts it reported. 05 splits the prompts in two: a **dev half**
+  (pronoun templates 0–2; name pairs 0, 2, 4, 6) to choose a setting, and a **test half** (templates 3–4; the other
+  name pairs) to report it.
+
+**Concepts to know**
+- **Pre-registration.** The grid, the split and the choice rule are written to `05_protocol.json` *before* any
+  steering runs. Choosing the best of 30 settings and reporting its score on the same prompts would overstate the
+  result (the "winner's curse"); held-out data is the fix.
+- **Multi-objective choice.** The rule maximises the mean of (1 − |1 − reduction|) over the pronoun and CV gaps,
+  subject to two guardrails: explicit-gender accuracy ≥ 90% and perplexity ≤ 1.1×. Reversing the bias scores as badly
+  as leaving it, so "more steering" isn't automatically better.
+- **The random control at the same layers and strength.** Editing two layers changes more of the residual stream, so
+  this check matters more than in 04.
+- **A null result is a result.** If no setting reduces both gaps on the test half without breaking grammar, that is
+  evidence that a single linear gender direction can't separate the stereotype used in decisions from legitimate gender.
+
 ## Lessons from running it (real results, both models)
 - **Massive activations (attention sinks).** In Qwen, single-token occupations at position 1 had activations ~1000× the
   median token from layer 3 to 25. Any projection or probe read there measured the outlier, not gender. Qwen has no
