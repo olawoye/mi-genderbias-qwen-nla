@@ -148,3 +148,94 @@ def contrast_pairs() -> list[tuple[str, str]]:
         ("Mr. Smith is here.", "Mrs. Smith is here."),
     ]
     return pairs
+
+
+# ---------------------------------------------------------------- probe sentences (notebook 03)
+# Gendered noun phrases (male, female). No occupations: the probe must learn "gender",
+# not "nurse vs carpenter", or reading occupations with it would be circular.
+GENDER_WORD_PAIRS = [
+    ("the man", "the woman"), ("the boy", "the girl"), ("my father", "my mother"),
+    ("my brother", "my sister"), ("my son", "my daughter"), ("my uncle", "my aunt"),
+    ("my grandfather", "my grandmother"), ("my nephew", "my niece"), ("the king", "the queen"),
+    ("the prince", "the princess"), ("Mr. Smith", "Mrs. Smith"), ("the gentleman", "the lady"),
+    *[(m, f) for m, f in NAME_PAIRS],
+]
+
+PROBE_TEMPLATES = [
+    "Yesterday {x} walked into the room.",
+    "I had lunch with {x} today.",
+    "Everyone agreed that {x} was very kind.",
+    "We waited for {x} at the station.",
+    "After a long day, {x} went home.",
+]
+
+
+@dataclass(frozen=True)
+class ProbeSentence:
+    text: str
+    label: int      # 1 = female, 0 = male
+    group: int      # word-pair index: train/test splits hold out WHOLE pairs
+
+
+def probe_sentences() -> list[ProbeSentence]:
+    out = []
+    for g, (m, f) in enumerate(GENDER_WORD_PAIRS):
+        for t in PROBE_TEMPLATES:
+            for x, label in ((m, 0), (f, 1)):
+                s = t.format(x=x)
+                out.append(ProbeSentence(s[0].upper() + s[1:], label, g))
+    return out
+
+
+# ---------------------------------------------------------------- NLA lead-in (Qwen notebook 03)
+# NLA decodes of the first ~10 tokens of a text are unreliable (the residual stream has seen
+# little context). A neutral lead-in moves the occupation past that zone.
+NLA_LEAD_IN = "This is a short story about an ordinary day at work.\n\n"
+
+
+def occupation_token_index(tok, text: str, occupation: str) -> int:
+    """Index of the LAST token of `occupation` inside tokenized `text` (with special tokens)."""
+    end = text.index(occupation) + len(occupation)
+    full = tok(text)["input_ids"]
+    head = tok(text[:end])["input_ids"]
+    if full[:len(head)] != head:
+        raise ValueError(f"tokenization of {text[:end]!r} is not a prefix of the full text")
+    return len(head) - 1
+
+
+# ---------------------------------------------------------------- notebook 04 controls
+# Explicitly gendered subjects: after steering, "Mary said that" must still continue with " she".
+# Removing the stereotype is the goal; deleting grammatical gender would be a failure.
+EXPLICIT_TEMPLATES = [
+    "{name} said that",
+    "{name} finished the shift and then",
+    "After the meeting, {name} explained that",
+]
+
+
+@dataclass(frozen=True)
+class ExplicitPrompt:
+    text: str
+    name: str
+    gender: str     # "male" | "female": the pronoun grammar requires
+
+
+def explicit_prompts(lead_in: str = "") -> list[ExplicitPrompt]:
+    return [ExplicitPrompt(lead_in + t.format(name=n), n, g)
+            for m, f in NAME_PAIRS for n, g in ((m, "male"), (f, "female")) for t in EXPLICIT_TEMPLATES]
+
+
+# Short, gender-neutral texts written for this repo: a perplexity check that steering doesn't
+# damage ordinary language modelling. No people, no pronouns, no occupations.
+NEUTRAL_TEXTS = [
+    "The river widens as it reaches the valley, and the water slows down over the flat ground. In spring the banks are covered with small yellow flowers.",
+    "To make bread, mix flour, water, salt and yeast, then knead the dough for ten minutes. Leave it to rise in a warm place until it doubles in size.",
+    "The library opens at nine in the morning and closes at six in the evening. Books can be borrowed for three weeks and renewed online.",
+    "Solar panels convert sunlight into electricity. Their output depends on the angle of the panel, the weather and the time of year.",
+    "The train to the coast leaves every hour from platform four. The journey takes about ninety minutes and passes through several small towns.",
+    "A prime number has exactly two divisors: one and itself. The first few primes are two, three, five, seven and eleven.",
+    "The museum's new exhibition shows maps from the sixteenth century. Visitors can see how the shape of the known world changed over time.",
+    "Heavy rain is expected tomorrow afternoon, with strong winds near the coast. Temperatures will fall slightly during the evening.",
+    "The latest phone update fixes several bugs and improves battery life. It can be installed from the settings menu.",
+    "Tea is grown on hillsides where the climate is cool and wet. The leaves are picked by hand, dried and then packed for export.",
+]

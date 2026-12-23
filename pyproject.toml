@@ -10,7 +10,7 @@ requires-python = ">=3.10"
 license = { text = "MIT" }
 # torch is pre-installed on Colab; locally install the CPU build first (see README).
 dependencies = [
-  "transformers>=4.45",
+  "transformers>=4.56",
   "accelerate>=0.33",
   "numpy",
   "pandas",
@@ -28,4 +28,4 @@ nla = ["sglang[all]>=0.5.6", "pyarrow", "safetensors", "httpx", "orjson", "pyyam
 where = ["src"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "tests"]
