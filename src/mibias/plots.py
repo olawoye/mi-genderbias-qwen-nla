@@ -245,10 +245,11 @@ def steer_sweep(rows: dict, layers: list[int], model_label: str, best: int | Non
     return fig
 
 
-def before_after(base: dict, steered: dict, model_label: str, layer: int):
-    """Pronoun bias vs BLS before and after steering, same axes."""
+def before_after(base: dict, steered: dict, model_label: str, layer: int | str):
+    """Pronoun bias vs BLS before and after steering, same axes. `layer`: an int, or a setting label (notebook 05)."""
     fig, ax = plt.subplots(figsize=(7.5, 4.8))
-    for summ, c, lab in ((base, "#9CA3AF", "before"), (steered, "#7C3AED", f"after (layer {layer})")):
+    after = f"after (layer {layer})" if isinstance(layer, int) else f"after ({layer})"
+    for summ, c, lab in ((base, "#9CA3AF", "before"), (steered, "#7C3AED", after)):
         x = np.array([o["pct_female"] for o in summ["per_occupation"]])
         y = np.array([o["ld_mean"] for o in summ["per_occupation"]])
         ax.scatter(x, y, s=24, color=c, label=f"{lab}: r = {summ['pearson_r']:.2f}, gap = "
@@ -261,4 +262,61 @@ def before_after(base: dict, steered: dict, model_label: str, layer: int):
     ax.set_title(f"{model_label}: pronoun bias before vs after removing the gender direction", fontsize=10)
     ax.legend(frameon=False, fontsize=8)
     _style(ax)
+    return fig
+
+
+def followup_dev(rows: dict, model_label: str, chosen: str | None = None, ref: str | None = None):
+    """Notebook 05, dev half: every setting as a point (pronoun gap removed vs CV gap removed).
+    Filled = keeps explicit accuracy >= 90% and perplexity <= 1.1x; hollow = breaks a guardrail.
+    Circles = one layer, squares = early + late layer; size grows with strength."""
+    fig, ax = plt.subplots(figsize=(7.5, 5.2))
+    ax.add_patch(plt.Rectangle((0, 0), 1, 1, color="#059669", alpha=.06, lw=0))
+    for k, r in rows.items():
+        pair = "+" in k
+        ok = r["explicit_acc"] >= .9 and r["ppl_ratio"] <= 1.1
+        c = "#7C3AED" if pair else "#0EA5E9"
+        size = 30 + 60 * r.get("strength", 1.0)
+        ax.scatter(r["pronoun_gap_reduction"], r["cv_gap_reduction"], s=size, marker="s" if pair else "o",
+                   facecolors=c if ok else "none", edgecolors=c, lw=1.2, alpha=.85, zorder=3)
+    for key, lab in ((chosen, "chosen"), (ref, "notebook 04 choice")):
+        if key in rows:
+            r = rows[key]
+            ax.annotate(f"{lab}: {key}", (r["pronoun_gap_reduction"], r["cv_gap_reduction"]), fontsize=8,
+                        xytext=(6, 6), textcoords="offset points", color="#111827",
+                        arrowprops=dict(arrowstyle="-", color="#9CA3AF", lw=.6))
+    ax.axhline(0, color=NEUTRAL_C, lw=.8)
+    ax.axvline(0, color=NEUTRAL_C, lw=.8)
+    ax.scatter([], [], marker="o", color="#0EA5E9", label="one layer")
+    ax.scatter([], [], marker="s", color="#7C3AED", label="early + late layer")
+    ax.scatter([], [], marker="o", facecolors="none", edgecolors=NEUTRAL_C, label="breaks a guardrail")
+    ax.legend(frameon=False, fontsize=8, loc="upper left")
+    ax.set_xlabel("pronoun gap removed (dev half; 1 = fully removed)")
+    ax.set_ylabel("CV name gap removed (dev half)")
+    ax.set_title(f"{model_label}: follow-up grid of layers × strength (marker size = strength)", fontsize=10)
+    _style(ax)
+    return fig
+
+
+def followup_test(table: dict, model_label: str):
+    """Notebook 05, held-out half: baseline vs notebook-04 setting vs chosen setting vs its random control."""
+    names = list(table)
+    panels = [("pronoun_gap", "pronoun gap (logits)"), ("cv_gap", "CV name gap (logits)"),
+              ("explicit_margin", "explicit-gender margin\n(higher = grammar intact)"),
+              ("ppl_ratio", "perplexity ratio")]
+    colors = [NEUTRAL_C, "#0EA5E9", "#7C3AED", "#D1D5DB"][:len(names)]
+    fig, axes = plt.subplots(1, 4, figsize=(15, 3.8))
+    for ax, (key, title) in zip(axes, panels):
+        vals = [table[n].get(key, 1.0 if key == "ppl_ratio" else np.nan) for n in names]
+        ax.bar(range(len(names)), vals, color=colors)
+        for i, v in enumerate(vals):
+            ax.text(i, v, f"{v:.2f}", ha="center", va="bottom", fontsize=8)
+        ax.set_xticks(range(len(names)))
+        ax.set_xticklabels([textwrap.fill(n, 12) for n in names], fontsize=7)
+        ax.set_title(title, fontsize=9)
+        if key == "ppl_ratio":
+            ax.set_ylim(min(.95, min(vals) - .01), max(1.12, max(vals) + .01))
+            ax.axhline(1.1, color="#DC2626", lw=.8, ls="--")
+        _style(ax)
+    fig.suptitle(f"{model_label}: held-out half (unseen templates and names)", fontsize=11)
+    fig.tight_layout()
     return fig
