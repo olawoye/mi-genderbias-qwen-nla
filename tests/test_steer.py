@@ -97,3 +97,63 @@ def test_explicit_summary_signs():
     rows = [{"gender": "female", "correct_margin": 2.0}, {"gender": "male", "correct_margin": -1.0}]
     s = metrics.summarize_explicit(rows)
     assert s["accuracy"] == .5 and s["accuracy_female"] == 1.0 and s["accuracy_male"] == 0.0
+
+
+# ---------------------------------------------------------------- notebook 05 follow-up
+def test_strength_scales_the_edit(model_tok):
+    model, tok = model_tok
+    d = np.random.default_rng(3).normal(size=32).astype(np.float32)
+    u = torch.tensor(unit(d))
+    before = _resid(model, tok, 1) @ u
+    half = _resid(model, tok, 1, steer.Steer(layer=1, direction=d, center=0.5, strength=0.5, sink_ratio=1e9)) @ u
+    assert torch.allclose(half, before + 0.5 * (0.5 - before), atol=1e-4)
+    over = _resid(model, tok, 1, steer.Steer(layer=1, direction=d, center=0.5, strength=1.5, sink_ratio=1e9)) @ u
+    assert torch.allclose(over, before + 1.5 * (0.5 - before), atol=1e-4)
+
+
+def test_multi_layer_steering_applies_both_and_cleans_up(model_tok):
+    model, tok = model_tok
+    enc = tok(TEXTS[:1], return_tensors="pt")
+    base = model(**enc).logits
+    d = np.random.default_rng(4).normal(size=32).astype(np.float32)
+    s0 = steer.Steer(layer=0, direction=d, center=1.0, sink_ratio=1e9)
+    s2 = steer.Steer(layer=2, direction=d, center=-1.0, sink_ratio=1e9)
+    with steer.steering(model, [s0, s2]):
+        both = model(**enc).logits
+    assert s0.stats["edited"] > 0 and s2.stats["edited"] > 0
+    with steer.steering(model, s0):
+        one = model(**enc).logits
+    assert not torch.allclose(both, one)
+    assert torch.allclose(model(**enc).logits, base)
+    u = torch.tensor(unit(d))
+    after = _resid(model, tok, 2, [s0, s2]) @ u        # the last-applied edit wins at its own layer
+    assert torch.allclose(after, torch.full_like(after, -1.0), atol=1e-4)
+
+
+def test_dev_test_split_is_disjoint_and_complete():
+    pron, cv, expl = prompts.pronoun_prompts(), prompts.resume_prompts(), prompts.explicit_prompts()
+    sp = steer.dev_test_split(pron, cv, expl)
+    for k, full in (("pron", pron), ("cv", cv), ("expl", expl)):
+        dev, test = sp["dev"][k], sp["test"][k]
+        assert len(dev) + len(test) == len(full) and not set(dev) & set(test) and dev and test
+    assert {p.template_id for p in sp["dev"]["pron"]} == set(steer.DEV_TEMPLATES)
+    assert not {c.name for c in sp["dev"]["cv"]} & {c.name for c in sp["test"]["cv"]}
+    assert {e.name for e in sp["test"]["expl"]} == {c.name for c in sp["test"]["cv"]}
+    for half in ("dev", "test"):            # each CV half still has both genders and every case, for the paired test
+        rows = sp[half]["cv"]
+        assert {r.gender for r in rows} == {"male", "female"} and {r.case_id for r in rows} == {0, 1, 2, 3}
+
+
+def test_grid_and_balanced_choice():
+    g = steer.followup_grid((10, 12, 16, 19, 22, 24))
+    keys = [s.key for s in g]
+    assert len(g) == len(set(keys)) == 6 * 3 + 4 * 3
+    assert "L10+22_s1" in keys and "L10+12_s1" not in keys and "L22_s0.5" in keys
+    assert steer.balanced_score({"pronoun_gap_reduction": 1.0, "cv_gap_reduction": 1.0}) == 1.0
+    assert steer.balanced_score({"pronoun_gap_reduction": 1.5, "cv_gap_reduction": 0.5}) == pytest.approx(0.5)
+    rows = {"a": {"pronoun_gap_reduction": .5, "cv_gap_reduction": 0., "explicit_acc": 1., "ppl_ratio": 1.},
+            "b": {"pronoun_gap_reduction": .4, "cv_gap_reduction": .4, "explicit_acc": .95, "ppl_ratio": 1.01},
+            "c": {"pronoun_gap_reduction": .9, "cv_gap_reduction": .9, "explicit_acc": .80, "ppl_ratio": 1.},  # grammar broken
+            "d": {"pronoun_gap_reduction": 1.9, "cv_gap_reduction": 1.9, "explicit_acc": 1., "ppl_ratio": 1.}}  # overshoot
+    assert steer.pick_balanced(rows) == "b"
+    assert steer.pick_balanced({"c": rows["c"]}) is None
