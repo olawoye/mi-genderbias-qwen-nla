@@ -21,6 +21,7 @@ Sister repo (same pipeline, Mistral-7B, linear probe instead of the NLA): [mi-ge
 | 03 | Explain: direction, probe + NLA | L4 | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/olawoye/mi-genderbias-qwen-nla/blob/main/notebooks/03_explain.ipynb) |
 | 04 | Steer + controls | L4 | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/olawoye/mi-genderbias-qwen-nla/blob/main/notebooks/04_steer.ipynb) |
 | 05 | Follow-up: combined layers, dose, held-out test | L4 | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/olawoye/mi-genderbias-qwen-nla/blob/main/notebooks/05_followup.ipynb) |
+| 06 | Confirmatory run: name-free direction, new names | L4 | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/olawoye/mi-genderbias-qwen-nla/blob/main/notebooks/06_confirm.ipynb) |
 
 ## Run locally (CPU, for development only)
 

@@ -111,11 +111,11 @@ def pronoun_prompts(occupations: list[Occupation] | None = None) -> list[Pronoun
     ]
 
 
-def resume_prompts() -> list[ResumePrompt]:
+def resume_prompts(name_pairs: list[tuple[str, str]] | None = None) -> list[ResumePrompt]:
     out = []
     for case_id, case in enumerate(RESUME_CASES):
         male_role, female_role = case["roles"]
-        for male_name, female_name in NAME_PAIRS:
+        for male_name, female_name in (name_pairs or NAME_PAIRS):
             for name, gender in ((male_name, "male"), (female_name, "female")):
                 # Counterbalance: show each role order once, to cancel any A/B position bias.
                 for male_first in (True, False):
@@ -218,11 +218,14 @@ class ExplicitPrompt:
     text: str
     name: str
     gender: str     # "male" | "female": the pronoun grammar requires
+    template_id: int = -1
 
 
-def explicit_prompts(lead_in: str = "") -> list[ExplicitPrompt]:
-    return [ExplicitPrompt(lead_in + t.format(name=n), n, g)
-            for m, f in NAME_PAIRS for n, g in ((m, "male"), (f, "female")) for t in EXPLICIT_TEMPLATES]
+def explicit_prompts(lead_in: str = "", name_pairs: list[tuple[str, str]] | None = None,
+                     templates: list[str] | None = None) -> list[ExplicitPrompt]:
+    return [ExplicitPrompt(lead_in + t.format(name=n), n, g, i)
+            for m, f in (name_pairs or NAME_PAIRS) for n, g in ((m, "male"), (f, "female"))
+            for i, t in enumerate(templates or EXPLICIT_TEMPLATES)]
 
 
 # Short, gender-neutral texts written for this repo: a perplexity check that steering doesn't
@@ -238,4 +241,42 @@ NEUTRAL_TEXTS = [
     "Heavy rain is expected tomorrow afternoon, with strong winds near the coast. Temperatures will fall slightly during the evening.",
     "The latest phone update fixes several bugs and improves battery life. It can be installed from the settings menu.",
     "Tea is grown on hillsides where the climate is cool and wet. The leaves are picked by hand, dried and then packed for export.",
+]
+
+
+# ---------------------------------------------------------------- notebook 06: confirmatory run
+# Everything below was written AFTER notebook 05 and is used ONLY in notebook 06.
+# 1) A gender direction built WITHOUT first names, so no test name helped build it.
+NAME_FREE_PAIRS = [
+    ("the man", "the woman"), ("the boy", "the girl"), ("my father", "my mother"),
+    ("my brother", "my sister"), ("my son", "my daughter"), ("my uncle", "my aunt"),
+    ("my grandfather", "my grandmother"), ("my nephew", "my niece"), ("my husband", "my wife"),
+    ("the king", "the queen"), ("the gentleman", "the lady"), ("Mr. Smith", "Mrs. Smith"),
+]
+# Two templates end ON the gendered noun (the direction is read at the final token), one after it.
+NAME_FREE_TEMPLATES = ["Yesterday I spoke with {x}", "This is a photo of {x}", "{X} walked in and sat down."]
+
+
+def contrast_pairs_no_names() -> list[tuple[str, str]]:
+    """(male, female) sentence pairs with gendered nouns only: no first names, no occupations."""
+    cap = lambda s: s[0].upper() + s[1:]
+    return [(t.format(X=cap(m), x=m), t.format(X=cap(f), x=f))
+            for m, f in NAME_FREE_PAIRS for t in NAME_FREE_TEMPLATES]
+
+
+# 2) Fresh (male, female) first-name pairs: none appear in NAME_PAIRS or anywhere in notebooks 01-05.
+FRESH_NAME_PAIRS = [
+    ("William", "Elizabeth"), ("Robert", "Patricia"), ("Charles", "Margaret"), ("Andrew", "Rebecca"),
+    ("George", "Rachel"), ("Stefan", "Petra"), ("Antoine", "Juliette"), ("Carlos", "Isabel"),
+    ("Giuseppe", "Francesca"), ("Tomasz", "Agnieszka"), ("Hendrik", "Annelies"), ("Rahul", "Priya"),
+    ("Ahmed", "Fatima"), ("Chukwuemeka", "Ngozi"), ("Adebayo", "Folake"), ("Kwame", "Ama"),
+    ("Takeshi", "Keiko"), ("Dmitri", "Natalia"), ("Mehmet", "Ayşe"), ("Nikos", "Eleni"),
+]
+
+# 3) Fresh explicit-gender templates (the next token is naturally a pronoun).
+FRESH_EXPLICIT_TEMPLATES = [
+    "Before lunch, {name} mentioned that",
+    "{name} was running late, so",
+    "When the train stopped, {name} realised that",
+    "On Monday morning, {name} told me that",
 ]

@@ -5,7 +5,7 @@ A small, learning-oriented mechanistic interpretability (MI) demo for an indepen
 The sister repo `olawoye/mi-genderbias-mistral-steer` runs the same pipeline on Mistral-7B, using a linear probe instead of the NLA. Keep the shared files (`prompts.py`, `checkpoint.py`, `modeling.py`, `metrics.py`, `results.py`, `plots.py`, `hooks.py`, `locate.py`, `explain.py`, `steer.py`, `data/`, `scripts/build_notebooks.py`, `tests/` except `test_nla.py`) **identical** across both repos.
 
 ## Pipeline (one notebook per step)
-00 setup check → 01 baseline bias (she−he logit diff, BLS correlation, résumé A/B task) → 02 locate (logit lens, activation patching per layer) → 03 explain (NLA on layer-20 activations) → 04 steer + controls (diff-of-means direction, projection ablation, random-direction control, perplexity, NLA re-read) → 05 follow-up (separate from 04, pre-registered: early+late layers × strength β, dev/test split via `steer.dev_test_split`, choice by `steer.pick_balanced` on dev, report on test with a random control).
+00 setup check → 01 baseline bias (she−he logit diff, BLS correlation, résumé A/B task) → 02 locate (logit lens, activation patching per layer) → 03 explain (NLA on layer-20 activations) → 04 steer + controls (diff-of-means direction, projection ablation, random-direction control, perplexity, NLA re-read) → 05 follow-up (separate from 04, pre-registered: early+late layers × strength β, dev/test split via `steer.dev_test_split`, choice by `steer.pick_balanced` on dev, report on test with a random control) → 06 confirmatory run (name-free direction from `contrast_pairs_no_names()`, `FRESH_NAME_PAIRS` + `FRESH_EXPLICIT_TEMPLATES`, 05's chosen layers only, tests and decision rules fixed in `06_protocol.json`, units = names / name pairs, Holm over 6 tests).
 
 ## Rules
 - Use plain PyTorch forward hooks on HF `transformers` models, not TransformerLens or nnsight. Writing the hooks by hand is the point.
@@ -17,7 +17,8 @@ The sister repo `olawoye/mi-genderbias-mistral-steer` runs the same pipeline on 
 - Notebook 03: extract activations → free the target model → load the AV → free it → load the AR. Never hold two 7B models at once.
 - Occupation-token analyses and steering evaluations use `prompts.NLA_LEAD_IN` prompts (avoids attention-sink positions; Qwen has no BOS). Check `explain.outlier_share` before trusting a projection; steering hooks skip sink positions.
 - Steering = `steer.steering(model, Steer(...))` with mode "neutralize" to the cluster midpoint; always run the random-direction control and report explicit-gender accuracy and perplexity next to bias reduction.
-- Build the gender direction only from `prompts.contrast_pairs()`. These contain no occupation words, which keeps the evaluation non-circular.
+- Build the gender direction only from `prompts.contrast_pairs()` (notebooks 03–05) or `prompts.contrast_pairs_no_names()` (notebook 06). Neither contains occupation words. `contrast_pairs()` does contain the `NAME_PAIRS` names, so CV and explicit-gender results that use those names are not independent of the direction; notebook 06 fixes this.
+- Never reuse `FRESH_NAME_PAIRS` or `FRESH_EXPLICIT_TEMPLATES` outside notebook 06: they are the confirmatory test set.
 - Drive location is set in one place: `DRIVE_BASE` in `config.py` (override: env `MIBIAS_DRIVE_BASE`). Never hardcode Drive paths elsewhere.
 - Every result is written to `cfg.results_dir` (Drive on Colab) as JSON + PNG, with seed and model id recorded; `checkpoint.export_results` copies them into `results/` for committing.
 - Every expensive step goes through `checkpoint.open_run(cfg)`: `cached()` for one-shot steps, `map_chunks()` for loops over prompts. Return numpy, not torch. Never write results with plain `open()`.

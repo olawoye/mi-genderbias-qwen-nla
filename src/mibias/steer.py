@@ -29,6 +29,8 @@ from typing import Sequence
 import numpy as np
 import torch
 
+from scipy import stats
+
 from . import metrics, prompts as P
 from .explain import unit
 from .hooks import _hidden, _replace_hidden, blocks
@@ -186,3 +188,82 @@ def pick_balanced(rows: dict[str, dict], min_explicit_acc: float = 0.9, max_ppl_
           if r["explicit_acc"] >= min_explicit_acc and r["ppl_ratio"] <= max_ppl_ratio}
     ok = {k: v for k, v in ok.items() if not np.isnan(v)}
     return max(ok, key=ok.get) if ok else None
+
+
+# ---------------------------------------------------------------- notebook 06: confirmatory run
+# Units of analysis (fixed in the protocol): a NAME for explicit gender (its templates averaged),
+# a NAME PAIR for the female-vs-male asymmetry, a (CV case, name pair) unit for the CV gap, with a
+# bootstrap that resamples whole name pairs. Prompts sharing a name are not independent.
+def parse_setting(key: str) -> Setting:
+    """'L10+22_s1.5' -> Setting((10, 22), 1.5)."""
+    layers, strength = key[1:].split("_s")
+    return Setting(tuple(int(x) for x in layers.split("+")), float(strength))
+
+
+def margins_by_name(rows: list[dict]) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    for r in rows:
+        d = out.setdefault(r["name"], {"gender": r["gender"], "m": []})
+        d["m"].append(r["correct_margin"])
+    return {n: {"gender": d["gender"], "margin": float(np.mean(d["m"])),
+                "accuracy": float(np.mean(np.array(d["m"]) > 0))} for n, d in out.items()}
+
+
+def _wilcoxon(d: np.ndarray) -> float:
+    return float(stats.wilcoxon(d).pvalue) if np.any(d != 0) else 1.0
+
+
+def explicit_tests(base_rows: list[dict], st_rows: list[dict], name_pairs) -> dict:
+    """Per-name margin change for female and male names, and the per-pair asymmetry
+    (female drop minus male drop; > 0 = female names hurt more). Wilcoxon signed-rank, two-sided."""
+    b, s = margins_by_name(base_rows), margins_by_name(st_rows)
+    out = {}
+    for g in ("female", "male"):
+        names = [n for n in b if b[n]["gender"] == g]
+        d = np.array([s[n]["margin"] - b[n]["margin"] for n in names])
+        acc_b = float(np.mean([r["correct_margin"] > 0 for r in base_rows if r["gender"] == g]))
+        acc_s = float(np.mean([r["correct_margin"] > 0 for r in st_rows if r["gender"] == g]))
+        out[g] = {"n_names": len(names), "mean_margin_change": float(d.mean()), "median_margin_change": float(np.median(d)),
+                  "p_wilcoxon": _wilcoxon(d), "accuracy_before": acc_b, "accuracy_after": acc_s,
+                  "names_with_any_error_after": int(sum(s[n]["accuracy"] < 1 for n in names))}
+    drop = lambda n: b[n]["margin"] - s[n]["margin"]
+    asym = np.array([drop(f) - drop(m) for m, f in name_pairs])
+    out["asymmetry"] = {"n_pairs": len(asym), "mean_female_minus_male_drop": float(asym.mean()), "p_wilcoxon": _wilcoxon(asym)}
+    return out
+
+
+def cv_unit_gaps(rows: list[dict], name_pairs) -> dict[tuple, float]:
+    """{(case, pair index): male-name pref - female-name pref, A/B orders averaged}."""
+    pair_of = {n: i for i, pair in enumerate(name_pairs) for n in pair}
+    cell: dict[tuple, list] = {}
+    for r in rows:
+        cell.setdefault((r["case_id"], pair_of[r["name"]], r["gender"]), []).append(r["male_role_pref"])
+    units = sorted({(c, k) for c, k, _ in cell})
+    return {u: float(np.mean(cell[(*u, "male")]) - np.mean(cell[(*u, "female")])) for u in units}
+
+
+def cv_change_test(base_rows: list[dict], st_rows: list[dict], name_pairs, n_boot: int = 4000, seed: int = 0) -> dict:
+    """Reduction of the mean CV gap, Wilcoxon on per-unit change, CI from resampling whole NAME PAIRS."""
+    b, s = cv_unit_gaps(base_rows, name_pairs), cv_unit_gaps(st_rows, name_pairs)
+    units = list(b)
+    pairs = sorted({k for _, k in units})
+    rng = np.random.default_rng(seed)
+    red = lambda us: 1 - np.mean([s[u] for u in us]) / np.mean([b[u] for u in us])
+    boots = []
+    for _ in range(n_boot):
+        pick = rng.choice(pairs, len(pairs))
+        boots.append(red([u for k in pick for u in units if u[1] == k]))
+    return {"n_units": len(units), "gap_before": float(np.mean(list(b.values()))),
+            "gap_after": float(np.mean(list(s.values()))), "reduction": float(red(units)),
+            "reduction_ci95": [float(np.quantile(boots, .025)), float(np.quantile(boots, .975))],
+            "p_wilcoxon": _wilcoxon(np.array([b[u] - s[u] for u in units]))}
+
+
+def holm(pvals: dict[str, float]) -> dict[str, float]:
+    """Holm-Bonferroni adjusted p-values (family = the dict)."""
+    keys = sorted(pvals, key=pvals.get)
+    out, run = {}, 0.0
+    for i, k in enumerate(keys):
+        run = max(run, min(1.0, (len(keys) - i) * pvals[k]))
+        out[k] = run
+    return out
