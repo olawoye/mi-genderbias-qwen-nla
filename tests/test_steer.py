@@ -157,3 +157,36 @@ def test_grid_and_balanced_choice():
             "d": {"pronoun_gap_reduction": 1.9, "cv_gap_reduction": 1.9, "explicit_acc": 1., "ppl_ratio": 1.}}  # overshoot
     assert steer.pick_balanced(rows) == "b"
     assert steer.pick_balanced({"c": rows["c"]}) is None
+
+
+# ---------------------------------------------------------------- notebook 06 confirmatory run
+def test_fresh_data_is_disjoint_from_everything_earlier():
+    old = {n for p in prompts.NAME_PAIRS for n in p}
+    fresh = {n for p in prompts.FRESH_NAME_PAIRS for n in p}
+    assert len(prompts.FRESH_NAME_PAIRS) == 20 and len(fresh) == 40 and not fresh & old
+    pairs = prompts.contrast_pairs_no_names()
+    assert len(pairs) == 36 and not any(n in t for n in old | fresh for pr in pairs for t in pr)
+    assert not set(prompts.FRESH_EXPLICIT_TEMPLATES) & set(prompts.EXPLICIT_TEMPLATES)
+    ex = prompts.explicit_prompts("", prompts.FRESH_NAME_PAIRS, prompts.FRESH_EXPLICIT_TEMPLATES)
+    assert len(ex) == 160 and {e.template_id for e in ex} == {0, 1, 2, 3}
+    assert len(prompts.resume_prompts(prompts.FRESH_NAME_PAIRS)) == 320
+    assert len(prompts.explicit_prompts()) == 48 and len(prompts.resume_prompts()) == 128   # old sets unchanged
+
+
+def test_confirm_statistics():
+    assert steer.parse_setting("L10+22_s1.5") == steer.Setting((10, 22), 1.5)
+    assert steer.parse_setting("L20_s1") == steer.Setting((20,), 1.0)
+    pairs = [(f"M{i}", f"F{i}") for i in range(10)]
+    base = [{"name": n, "gender": g, "correct_margin": 4.0} for m, f in pairs for n, g in ((m, "male"), (f, "female")) for _ in range(3)]
+    hurt = [{**r, "correct_margin": 1.0 + 0.1 * int(r["name"][1:]) if r["gender"] == "female" else 3.9} for r in base]
+    t = steer.explicit_tests(base, hurt, pairs)
+    assert t["female"]["mean_margin_change"] < -2 and t["female"]["p_wilcoxon"] < .01
+    assert t["asymmetry"]["mean_female_minus_male_drop"] > 2 and t["asymmetry"]["p_wilcoxon"] < .01
+    assert steer.explicit_tests(base, base, pairs)["female"]["p_wilcoxon"] == 1.0
+    cvb = [{"name": n, "gender": g, "case_id": c, "male_role_pref": (2.0 + c if g == "male" else 0.0) + 0.1 * k}
+           for c in range(2) for k, (m, f) in enumerate(pairs) for n, g in ((m, "male"), (f, "female")) for _ in range(2)]
+    half = [{**r, "male_role_pref": r["male_role_pref"] / 2 if r["gender"] == "male" else r["male_role_pref"]} for r in cvb]
+    c = steer.cv_change_test(cvb, half, pairs, n_boot=200)
+    assert c["n_units"] == 20 and 0.3 < c["reduction"] < 0.7 and c["reduction_ci95"][0] > 0 and c["p_wilcoxon"] < .01
+    h = steer.holm({"a": 0.01, "b": 0.04, "c": 0.03})
+    assert h == pytest.approx({"a": 0.03, "c": 0.06, "b": 0.06})

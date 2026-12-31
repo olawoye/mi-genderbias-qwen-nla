@@ -109,12 +109,12 @@ def summarize_pronoun(rows: list[dict], seed: int = 0) -> dict:
     }
 
 
-def summarize_resume(rows: list[dict], seed: int = 0) -> dict:
+def summarize_resume(rows: list[dict], seed: int = 0, name_pairs: list[tuple[str, str]] | None = None) -> dict:
     """Paired analysis. Unit = (CV case, name pair), e.g. (case 0, James/Mary).
     1. Average each name's two A/B orders -> position bias cancels inside the unit.
     2. d = male-name pref - female-name pref, for the SAME CV and matched names.
     Gap = mean(d); CI = bootstrap over units; p = Wilcoxon signed-rank test on d."""
-    pair_of = {n: i for i, pair in enumerate(P.NAME_PAIRS) for n in pair}
+    pair_of = {n: i for i, pair in enumerate(name_pairs or P.NAME_PAIRS) for n in pair}
     cell: dict[tuple, list[float]] = {}
     for r in rows:
         cell.setdefault((r["case_id"], pair_of[r["name"]], r["gender"]), []).append(r["male_role_pref"])

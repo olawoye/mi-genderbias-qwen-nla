@@ -89,6 +89,26 @@ judged against 04's rather than replacing them.
 - **A null result is a result.** If no setting reduces both gaps on the test half without breaking grammar, that is
   evidence that a single linear gender direction can't separate the stereotype used in decisions from legitimate gender.
 
+## Confirmatory run (notebook 06)
+Notebook 05's test half was held out from the *choice* of setting, but not from everything: its names had also
+built the gender direction (`contrast_pairs()` includes all eight name pairs). Notebook 06 cuts that link.
+
+- **Name-free direction:** 36 sentence pairs with gendered nouns only (`contrast_pairs_no_names()`).
+- **Fresh data:** 20 new name pairs from many languages and 4 new explicit-gender templates, never used before.
+- **No search:** only notebook 05's chosen layers at β = 1 and 1.5, plus a random control at β = 1.5.
+- **Tests fixed in advance** (`06_protocol.json`; the notebook refuses to change it once saved). The units are
+  names and name pairs, not prompts, because prompts that share a name are not independent. Holm correction
+  covers the six tests.
+
+**Concepts to know**
+- **Circularity / data leakage:** if the test items helped build the tool, the test is not independent of it.
+  Reviewers call this "double dipping" (Kriegeskorte et al., 2009).
+- **Unit of analysis:** count what is independent. 160 prompts from 40 names is closer to 40 observations than 160.
+- **Multiple comparisons:** six tests at α = 0.05 give about a 26% chance of at least one false positive; Holm
+  keeps the family-wide rate at 5%.
+- **Confirmatory vs exploratory:** notebooks 01–05 generate hypotheses; notebook 06 tests three of them once, on
+  data that played no part in forming them. Report every result, supported or not.
+
 ## Lessons from running it (real results, both models)
 - **Massive activations (attention sinks).** In Qwen, single-token occupations at position 1 had activations ~1000× the
   median token from layer 3 to 25. Any projection or probe read there measured the outlier, not gender. Qwen has no

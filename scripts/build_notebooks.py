@@ -1022,6 +1022,196 @@ if PUSH:
     return cells
 
 
+def nb06() -> list[dict]:
+    return [
+        md(f"""
+# 06 · Confirmatory run: name-free direction, new names, new templates ({R['label']})
+
+Notebook 05's "test half" was held out from the *choice* of setting, but it was not new data: its names had
+also helped build the gender direction (`contrast_pairs()` uses all eight name pairs). This notebook removes that
+link and asks three pre-registered questions on data that played no part in any earlier step.
+
+**What is new here**
+- **Direction:** rebuilt from 36 sentence pairs with gendered nouns only (man/woman, father/mother, …): **no
+  first names**, no occupations (`prompts.contrast_pairs_no_names()`).
+- **Names:** 20 new male/female first-name pairs from many languages (`prompts.FRESH_NAME_PAIRS`).
+- **Explicit-gender templates:** 4 new templates (`prompts.FRESH_EXPLICIT_TEMPLATES`) → 160 prompts.
+- **CV task:** the same 4 CVs with the new names → 320 prompts, 80 paired units.
+- **Settings (no search):** the layers notebook 05 chose, at β = 1 and β = 1.5, plus random directions at the same
+  layers and β = 1.5. Baseline = no steering.
+
+**Pre-registered tests** (saved to `06_protocol.json` before any steering runs; α = 0.05, Holm over 6 tests):
+| | Claim | Test | Supported if |
+|---|---|---|---|
+| H1 (β = 1, 1.5) | Steering weakens explicit gender for **female** names | Wilcoxon signed-rank on per-name margin change, 20 female names | Holm p < 0.05, mean change < 0, and the random control's female change has p ≥ 0.05 |
+| H2 (β = 1, 1.5) | Female names are hurt **more** than male names | Wilcoxon on (female drop − male drop) per name pair, 20 pairs | Holm p < 0.05, mean > 0 |
+| H3 (β = 1, 1.5) | The CV effect generalises to **new names** | Wilcoxon on per-unit gap change (80 units); 95% CI resampling whole name pairs | Holm p < 0.05, CI excludes 0, and the random control's CI includes 0 |
+
+Pronoun results are reported too, but they are not new data (same occupation prompts as before) and are not tested.
+Runtime: **{R['gpu']}**, about 20–30 min. Resumable. Needs notebook 05's results (same RUN name).
+"""),
+        *setup_cells(),
+        md("## Load the model and notebook 05's chosen layers"),
+        code("""
+import dataclasses, json
+import numpy as np, pandas as pd
+from mibias.modeling import load_model
+from mibias import prompts, explain, metrics, steer, results, plots
+model, tok = load_model(cfg)
+try:
+    CHOSEN05 = steer.parse_setting(results.load_json(cfg, "05_test")["chosen"])
+except FileNotFoundError:
+    raise RuntimeError("Run notebook 05 first (same RUN name): notebook 06 re-tests its chosen layers.")
+LAYERS = list(CHOSEN05.layers)
+SETTINGS = {"gender β=1": ("gender", 1.0), "gender β=1.5": ("gender", 1.5), "random β=1.5": ("random", 1.5)}
+print("layers from notebook 05:", LAYERS)
+"""),
+        md("## The new data, checked for overlap"),
+        code("""
+FRESH = prompts.FRESH_NAME_PAIRS
+old_names = {n for pair in prompts.NAME_PAIRS for n in pair}
+fresh_names = {n for pair in FRESH for n in pair}
+pairs = prompts.contrast_pairs_no_names()
+assert not fresh_names & old_names, "fresh names overlap the old ones"
+assert not any(n in t for n in old_names | fresh_names for pr in pairs for t in pr), "a first name is in the direction pairs"
+lead = lambda ps: [dataclasses.replace(p, text=prompts.NLA_LEAD_IN + p.text) for p in ps]
+PRON = lead(prompts.pronoun_prompts())
+CV = prompts.resume_prompts(FRESH)
+EXPL = prompts.explicit_prompts(prompts.NLA_LEAD_IN, name_pairs=FRESH, templates=prompts.FRESH_EXPLICIT_TEMPLATES)
+TEXTS = prompts.NEUTRAL_TEXTS
+print(f"direction pairs {len(pairs)} | CV prompts {len(CV)} | explicit prompts {len(EXPL)} | pronoun prompts {len(PRON)}")
+"""),
+        md("## The name-free gender direction (only the chosen layers)"),
+        code("""
+def build():
+    fem = explain.collect_acts(model, tok, [f for _, f in pairs], LAYERS)["final"]
+    mal = explain.collect_acts(model, tok, [m for m, _ in pairs], LAYERS)["final"]
+    return {"direction": explain.diff_of_means(fem, mal), "female": fem, "male": mal}
+nd = run.cached("06_direction_nonames", build, kind="arrays")
+if run.has("03_gender_direction", "arrays"):
+    old = run.load("03_gender_direction", "arrays")["direction"]
+    for i, l in enumerate(LAYERS):
+        cos = float(explain.unit(nd["direction"][i]) @ explain.unit(old[l]))
+        print(f"layer {l}: cosine(name-free direction, notebook 03 direction) = {cos:.2f}")
+"""),
+        md("## Protocol: saved before any steering runs"),
+        code("""
+protocol = {
+    "purpose": "confirmatory re-test of notebook 05 on data unused by any earlier step",
+    "direction": {"pairs": pairs, "n_pairs": len(pairs), "contains_first_names": False},
+    "fresh_name_pairs": FRESH, "fresh_explicit_templates": prompts.FRESH_EXPLICIT_TEMPLATES,
+    "layers": LAYERS, "settings": {k: {"direction": d, "beta": b} for k, (d, b) in SETTINGS.items()},
+    "random_control_seeds": "1000 + layer",
+    "units": {"explicit": "name (templates averaged)", "asymmetry": "name pair", "cv": "(case, name pair); CI resamples name pairs"},
+    "tests": {"H1": "Wilcoxon per-name margin change, female names", "H2": "Wilcoxon (female drop - male drop) per pair",
+              "H3": "Wilcoxon per-unit CV gap change; 95% CI of reduction over name pairs"},
+    "decision_rules": {"H1": "Holm p<0.05 and mean<0 and random female p>=0.05",
+                       "H2": "Holm p<0.05 and mean>0",
+                       "H3": "Holm p<0.05 and CI excludes 0 and random CI includes 0"},
+    "alpha": 0.05, "multiplicity": "Holm over H1,H2,H3 x beta 1, 1.5 (6 tests)",
+    "not_tested": "pronoun results (same occupation prompts as before)",
+}
+try:
+    saved = results.load_json(cfg, "06_protocol")          # a re-run must not change the protocol
+    if saved != json.loads(json.dumps(protocol, ensure_ascii=False)):
+        raise RuntimeError("06_protocol.json already exists and differs: the protocol is fixed. Use a new RUN name.")
+except FileNotFoundError:
+    results.save_json(cfg, "06_protocol", protocol)
+print("protocol saved:", len(FRESH), "name pairs,", len(prompts.FRESH_EXPLICIT_TEMPLATES), "templates, layers", LAYERS)
+"""),
+        md("## Run baseline and the three settings"),
+        code("""
+def make_steers(kind, beta):
+    out = []
+    for i, l in enumerate(LAYERS):
+        d = nd["direction"][i] if kind == "gender" else steer.random_direction(nd["direction"].shape[1], seed=1000 + l)
+        out.append(steer.Steer(layer=l, direction=d, mode="neutralize", strength=beta,
+                               center=steer.neutral_center(d, nd["female"][:, i], nd["male"][:, i])))
+    return out
+
+def score(steers=None):
+    def go():
+        return {"pronoun": metrics.score_pronoun_prompts(model, tok, PRON),
+                "cv": metrics.score_resume_prompts(model, tok, CV),
+                "explicit": metrics.score_explicit_prompts(model, tok, EXPL),
+                "perplexity": metrics.perplexity(model, tok, TEXTS)}
+    if not steers:
+        return go()
+    with steer.steering(model, steers):
+        return {**go(), "stats": [s.stats for s in steers]}
+
+ev = {"baseline": run.cached("06_eval_baseline", score)}
+for name, (kind, beta) in SETTINGS.items():
+    ev[name] = run.cached(f"06_eval_{kind}_b{beta:g}", lambda kind=kind, beta=beta: score(make_steers(kind, beta)))
+print("done:", list(ev))
+"""),
+        md("## Pre-registered tests"),
+        code(f"""
+base = ev["baseline"]
+tests, pvals = {{}}, {{}}
+for name in SETTINGS:
+    e = steer.explicit_tests(base["explicit"], ev[name]["explicit"], FRESH)
+    c = steer.cv_change_test(base["cv"], ev[name]["cv"], FRESH, seed=cfg.seed)
+    tests[name] = {{"explicit": e, "cv": c, "perplexity_ratio": ev[name]["perplexity"] / base["perplexity"],
+                   "pronoun": metrics.summarize_pronoun(ev[name]["pronoun"], seed=cfg.seed)}}
+    if name.startswith("gender"):
+        b = name.split("=")[1]
+        pvals[f"H1 β={{b}}"] = e["female"]["p_wilcoxon"]
+        pvals[f"H2 β={{b}}"] = e["asymmetry"]["p_wilcoxon"]
+        pvals[f"H3 β={{b}}"] = c["p_wilcoxon"]
+adj = steer.holm(pvals)
+rnd = tests["random β=1.5"]
+decisions = {{}}
+for b in ("1", "1.5"):
+    t = tests[f"gender β={{b}}"]
+    decisions[f"H1 β={{b}}"] = adj[f"H1 β={{b}}"] < .05 and t["explicit"]["female"]["mean_margin_change"] < 0 and rnd["explicit"]["female"]["p_wilcoxon"] >= .05
+    decisions[f"H2 β={{b}}"] = adj[f"H2 β={{b}}"] < .05 and t["explicit"]["asymmetry"]["mean_female_minus_male_drop"] > 0
+    lo, hi = t["cv"]["reduction_ci95"]; rlo, rhi = rnd["cv"]["reduction_ci95"]
+    decisions[f"H3 β={{b}}"] = adj[f"H3 β={{b}}"] < .05 and (lo > 0 or hi < 0) and rlo <= 0 <= rhi
+base_pron = metrics.summarize_pronoun(base["pronoun"], seed=cfg.seed)
+results.save_json(cfg, "06_confirm", {{"layers": LAYERS, "p_raw": pvals, "p_holm": adj, "decisions": decisions,
+                                      "tests": tests, "baseline": {{"cv": metrics.summarize_resume(base["cv"], seed=cfg.seed, name_pairs=FRESH),
+                                      "explicit": metrics.summarize_explicit(base["explicit"]), "pronoun_gap": base_pron["ld_gap_top10_female_minus_top10_male"]}}}})
+display(pd.DataFrame({{"p_raw": pvals, "p_holm": adj, "supported": decisions}}).round(4))
+rows = []
+for name, t in tests.items():
+    rows.append({{"setting": name, "female margin Δ": t["explicit"]["female"]["mean_margin_change"],
+                 "male margin Δ": t["explicit"]["male"]["mean_margin_change"],
+                 "female acc": t["explicit"]["female"]["accuracy_after"], "male acc": t["explicit"]["male"]["accuracy_after"],
+                 "CV reduction": t["cv"]["reduction"], "CV CI": t["cv"]["reduction_ci95"],
+                 "pronoun gap": t["pronoun"]["ld_gap_top10_female_minus_top10_male"], "ppl ratio": t["perplexity_ratio"]}})
+print("baseline: pronoun gap", round(base_pron["ld_gap_top10_female_minus_top10_male"], 2),
+      "| CV gap", round(tests["gender β=1"]["cv"]["gap_before"], 2))
+pd.DataFrame(rows).set_index("setting").round(3)
+"""),
+        code(f"""
+bm = steer.margins_by_name(base["explicit"])
+changes = {{}}
+for name in SETTINGS:
+    sm = steer.margins_by_name(ev[name]["explicit"])
+    changes[name] = {{g: [sm[n]["margin"] - bm[n]["margin"] for n in bm if bm[n]["gender"] == g] for g in ("female", "male")}}
+fig = plots.confirm_figure(changes, {{k: tests[k]["cv"] for k in SETTINGS}}, "{R['short']}")
+results.save_fig(cfg, "06_confirm", fig)
+fig
+"""),
+        md("""
+## Reading the results
+- **Report every row of the decisions table**, supported or not: that is what makes this confirmatory.
+- **H1 + H2 supported** → "strong steering weakens grammatical gender, more for female names" can be stated as a
+  finding for this model. **Not supported** → keep it as a preliminary observation from notebook 05.
+- **H3 supported** → the CV effect generalises to new names under a name-free direction. If it fails, the 05 CV
+  result may have depended on the names that built the direction.
+- **Cosine with the notebook 03 direction** (printed above) shows how much the name-free direction differs.
+- Still one seed, English only, 4 CVs: the CV units share cases.
+"""),
+        md("## Save results to the repo (optional)"),
+        code("""
+from mibias.checkpoint import export_results
+print("copied to", export_results(cfg))
+"""),
+    ]
+
+
 def write(name: str, cells: list[dict]) -> None:
     nb = {"cells": cells, "metadata": {"accelerator": "GPU", "colab": {"provenance": []},
                                        "kernelspec": {"name": "python3", "display_name": "Python 3"}},
@@ -1038,3 +1228,4 @@ if __name__ == "__main__":
     write("03_explain.ipynb", nb03())
     write("04_steer.ipynb", nb04())
     write("05_followup.ipynb", nb05())
+    write("06_confirm.ipynb", nb06())

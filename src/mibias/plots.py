@@ -320,3 +320,39 @@ def followup_test(table: dict, model_label: str):
     fig.suptitle(f"{model_label}: held-out half (unseen templates and names)", fontsize=11)
     fig.tight_layout()
     return fig
+
+
+def confirm_figure(name_changes: dict, cv: dict, model_label: str):
+    """Notebook 06. Left: change in explicit-gender margin per name (dots) for female and male names, per
+    setting (below 0 = grammar weakened). Right: share of the CV gap removed, with a 95% CI that resamples
+    whole name pairs (0 = no change). name_changes: {setting: {"female": [..], "male": [..]}};
+    cv: {setting: {"reduction", "reduction_ci95"}}."""
+    settings = list(name_changes)
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(13, 4.4), gridspec_kw={"width_ratios": [1.5, 1]})
+    rng = np.random.default_rng(0)
+    for i, s in enumerate(settings):
+        for j, (g, c) in enumerate((("female", FEMALE_C), ("male", MALE_C))):
+            v = np.array(name_changes[s][g])
+            x = i + (j - .5) * .32 + rng.uniform(-.07, .07, len(v))
+            a1.scatter(x, v, s=14, color=c, alpha=.7, label=f"{g} names" if i == 0 else None, zorder=3)
+            a1.plot([i + (j - .5) * .32 - .1, i + (j - .5) * .32 + .1], [v.mean()] * 2, color="#111827", lw=2)
+    a1.axhline(0, color=NEUTRAL_C, lw=1)
+    a1.set_xticks(range(len(settings)))
+    a1.set_xticklabels([textwrap.fill(s, 16) for s in settings], fontsize=8)
+    a1.set_ylabel("change in explicit-gender margin (logits)")
+    a1.set_title("Explicit gender on 20 new name pairs (bar = mean)", fontsize=10)
+    a1.legend(frameon=False, fontsize=8)
+    red = [cv[s]["reduction"] for s in settings]
+    lo = [cv[s]["reduction"] - cv[s]["reduction_ci95"][0] for s in settings]
+    hi = [cv[s]["reduction_ci95"][1] - cv[s]["reduction"] for s in settings]
+    a2.errorbar(range(len(settings)), red, yerr=[lo, hi], fmt="o", color="#7C3AED", capsize=4)
+    a2.axhline(0, color=NEUTRAL_C, lw=1)
+    a2.set_xticks(range(len(settings)))
+    a2.set_xticklabels([textwrap.fill(s, 16) for s in settings], fontsize=8)
+    a2.set_ylabel("share of CV name gap removed")
+    a2.set_title("CV task on new names (95% CI over name pairs)", fontsize=10)
+    for ax in (a1, a2):
+        _style(ax)
+    fig.suptitle(f"{model_label}: confirmatory run with a name-free gender direction", fontsize=11)
+    fig.tight_layout()
+    return fig
